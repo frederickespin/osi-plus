@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { formatWarehouseAddress } from "../../shared/warehouseSheetAddress.js";
 import { formatWarehouseDisplayAddress } from "../../shared/warehouseLocalityAddress.js";
 import type { WarehouseSheet } from "../../src/warehouses/sheetTypes";
-import { SHEET, fulfill, openNewSheet, sheetSession } from "./fixtures";
+import { POPULATED_SHEET, SHEET, fulfill, openNewSheet, sheetSession } from "./fixtures";
 
 const locality = (page: Page) => page.getByLabel("Número de localidad", { exact: true });
 const identifier = (page: Page, label: string) => page.getByLabel(`Identificador de ${label}`, { exact: true });
@@ -88,6 +88,117 @@ test("container bank format uses S1 ALM4 and level02 while the saved identifier 
   await page.getByLabel("Buscar almacenes y ubicaciones", { exact: true }).fill("S1-ALM4-000-00-AA-02-0");
   await expect(page.getByTestId("warehouse-space-row").last()).toContainText("S1-ALM4-000-00-AA-02-0");
   expect(fixture.browserErrors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+test("el botón + registra un anaquel y su bandeja sin nombres y permite continuar desde ese anaquel", async ({ page }, testInfo) => {
+  const fixture = await sheetSession(page, { sheets: [configured(4, 1)] });
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: "Agregar ubicación en Almacén 4", exact: true }).click();
+
+  const label = page.getByTestId("warehouse-route-label");
+  const saveRoute = page.getByRole("button", { name: "Guardar recorrido", exact: true });
+  await expect(saveRoute).toBeDisabled();
+  await expect(identifier(page, "zona")).toHaveValue("000");
+  await expect(identifier(page, "pasillo")).toHaveValue("00");
+  await expect(identifier(page, "posición")).toHaveValue("0");
+  await identifier(page, "estantería").fill("AA");
+  await identifier(page, "nivel").fill("02");
+  await expect(page.getByLabel("Nombre de estantería", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Nombre de nivel", { exact: true })).toHaveValue("");
+  await expect(label).toHaveText("S1-ALM4-000-00-AA-02-0");
+  if (testInfo.project.name === "chromium-desktop") {
+    const screenshot = testInfo.outputPath("recorrido-desde-el-listado.png");
+    await page.screenshot({ path: screenshot, animations: "disabled" });
+    await testInfo.attach("Recorrido de herramientas desde el botón +", { path: screenshot, contentType: "image/png" });
+  }
+  await saveRoute.click();
+
+  const list = page.getByTestId("warehouse-space-row");
+  await expect(list).toHaveCount(3);
+  await expect(list.filter({ hasText: "S1-ALM4-000-00-AA-02-0" })).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.commands[0].rows).toMatchObject([
+    { kind: "RACK", identifier: "AA" },
+    { kind: "LEVEL", identifier: "2" },
+  ]);
+  const rack = fixture.getSheets()[0].locations.find((location) => location.kind === "RACK")!;
+  await list.filter({ hasText: "S1-ALM4-000-00-AA-00-0" })
+    .getByRole("button", { name: /^Agregar ubicación en / }).click();
+  await identifier(page, "nivel").fill("03");
+  await expect(label).toHaveText("S1-ALM4-000-00-AA-03-0");
+  await saveRoute.click();
+
+  await expect(list).toHaveCount(4);
+  await page.reload();
+  await expect(list.filter({ hasText: "S1-ALM4-000-00-AA-02-0" })).toBeVisible();
+  await expect(list.filter({ hasText: "S1-ALM4-000-00-AA-03-0" })).toBeVisible();
+  await page.getByRole("button", { name: "Agregar ubicación en Almacén 4", exact: true }).click();
+  await identifier(page, "estantería").fill("AA");
+  await identifier(page, "nivel").fill("02");
+  await expect(label).toHaveText("S1-ALM4-000-00-AA-02-0");
+  await expect(saveRoute).toBeDisabled();
+  expect(fixture.commands).toHaveLength(2);
+  expect(fixture.commands[1].rows).toMatchObject([{ kind: "LEVEL", identifier: "3", parentLocationRef: rack.locationRef }]);
+  const locations = fixture.getSheets()[0].locations;
+  expect(locations.map((location) => location.kind)).toEqual(["WAREHOUSE_ROOT", "RACK", "LEVEL", "LEVEL"]);
+  expect(locations.filter((location) => location.kind === "LEVEL").map((location) => location.parentLocationRef))
+    .toEqual([rack.locationRef, rack.locationRef]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.browserErrors).toEqual([]);
+});
+
+test("el botón + de una zona anterior conserva LONG-TERM como madre al asignar la nomenclatura", async ({ page }) => {
+  const warehouse = configured(4, 1);
+  const legacyZone = { ...POPULATED_SHEET.locations[1], name: "LONG-TERM", address: null };
+  const fixture = await sheetSession(page, { sheets: [{ ...warehouse, locations: [...warehouse.locations, legacyZone] }] });
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: "Agregar ubicación en LONG-TERM", exact: true }).click();
+
+  await expect(identifier(page, "zona")).toHaveValue("001");
+  await identifier(page, "estantería").fill("AA");
+  await identifier(page, "nivel").fill("02");
+  await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM4-001-00-AA-02-0");
+  await page.getByRole("button", { name: "Guardar recorrido", exact: true }).click();
+
+  const rows = page.getByTestId("warehouse-space-row");
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: "LONG-TERM" })).toContainText("S1-ALM4-001-00-00-00-0");
+  await expect(rows.filter({ hasText: "S1-ALM4-001-00-AA-02-0" })).toBeVisible();
+  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.commands[0].rows).toMatchObject([
+    { kind: "RACK", identifier: "AA", parentLocationRef: legacyZone.locationRef },
+    { kind: "LEVEL", identifier: "2" },
+  ]);
+  const savedZones = fixture.getSheets()[0].locations.filter((location) => location.kind === "ZONE");
+  expect(savedZones).toHaveLength(1);
+  expect(savedZones[0]).toMatchObject({ name: "LONG-TERM", code: legacyZone.code, locationRef: legacyZone.locationRef });
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.browserErrors).toEqual([]);
+});
+
+test("si se pierde la confirmación del +, reintentar después de recargar recupera el mismo recorrido", async ({ page }) => {
+  const fixture = await sheetSession(page, { sheets: [configured(4, 1)] });
+  fixture.setPostBehavior(async (route, _raw, confirm) => {
+    const result = confirm();
+    return fixture.commands.length === 1 ? route.abort("connectionreset") : fulfill(route, result);
+  });
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: "Agregar ubicación en Almacén 4", exact: true }).click();
+  await identifier(page, "estantería").fill("AA");
+  await identifier(page, "nivel").fill("02");
+  await page.getByRole("button", { name: "Guardar recorrido", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("No se pudo confirmar el guardado");
+  await expect(identifier(page, "estantería")).toBeDisabled();
+  await page.reload();
+  await page.getByRole("button", { name: "Reintentar guardado", exact: true }).click();
+
+  const rows = page.getByTestId("warehouse-space-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "S1-ALM4-000-00-AA-02-0" })).toBeVisible();
+  expect(fixture.commands).toHaveLength(2);
+  expect(fixture.commands[1]).toEqual(fixture.commands[0]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.browserErrors).toEqual([]);
 });
 
 test("GM1 reference route previews and persists the exact S1-ALM2-GM1-01-AB-03-0 label", async ({ page }) => {

@@ -13,6 +13,7 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
   await expect(guide.getByRole("heading", { name: "Crear una sucursal y registrar sus almacenes" })).toBeVisible();
   await guide.getByLabel("Tema de ayuda").selectOption({ label: "Almacén y ubicaciones" });
   await expect(guide.getByRole("heading", { name: "Crear el almacén y sus ubicaciones" })).toBeVisible();
+  await expect(guide.getByRole("region", { name: "Guía de Almacén y ubicaciones" })).toContainText("Guardar recorrido");
   const pdf = guide.getByRole("link", { name: "Abrir guía en PDF" });
   await expect(pdf).toHaveAttribute("href", /\/guias\/almacenes-espacios-y-ubicaciones\.pdf$/);
   const response = await request.get((await pdf.getAttribute("href"))!);

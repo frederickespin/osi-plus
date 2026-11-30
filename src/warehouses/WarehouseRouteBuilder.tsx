@@ -3,7 +3,7 @@ import { Plus, RotateCcw } from "lucide-react";
 import { AdministrationHelp } from "@/administration/AdministrationHelp";
 import { COMPACT_FORM_FIELD } from "@/components/ui/compact-form";
 import { WAREHOUSE_BUTTON } from "./configurationUi";
-import { displayWarehouseRouteIdentifier, emptyWarehouseRoute, normalizeWarehouseRouteIdentifier, warehouseRouteFormats, type WarehouseRouteDraft, type WarehouseRouteNode, type WarehouseRoutePlan } from "./routeDraft";
+import { displayWarehouseRouteIdentifier, emptyWarehouseRoute, normalizeWarehouseRouteIdentifier, warehouseRouteFormats, type WarehouseRouteDraft, type WarehouseRouteNode, type WarehouseRouteOrigin, type WarehouseRoutePlan } from "./routeDraft";
 import { SHEET_KIND_LABELS, SHEET_KINDS } from "./sheetDraft";
 import type { WarehouseSheetKind } from "./sheetTypes";
 
@@ -11,8 +11,8 @@ type Props = Readonly<{
   route: WarehouseRouteDraft; plan: WarehouseRoutePlan; warehouseName: string;
   disabled: boolean; provisionalWarehouse: boolean;
   localitiesEnabled?: boolean; localityNumber?: number | null;
-  onChange(route: WarehouseRouteDraft): void; onAdd(): void; onView(node: WarehouseRouteNode): void;
-}>;
+  onChange(route: WarehouseRouteDraft): void;
+}> & ({ origin: WarehouseRouteOrigin; onAdd?: never; onView?: never } | { origin?: never; onAdd(): void; onView(node: WarehouseRouteNode): void });
 
 function RouteIdentifierInput({ kind, value, disabled, invalid, localitiesEnabled, onChange }: Readonly<{ kind: WarehouseSheetKind; value: string; disabled: boolean; invalid: boolean; localitiesEnabled: boolean; onChange(value: string): void }>) {
   const entering = useRef(false);
@@ -55,7 +55,7 @@ function RouteNomenclature({ label, activeKind }: Readonly<{ label: string; acti
   </dl>;
 }
 
-export default function WarehouseRouteBuilder({ route, plan, warehouseName, disabled, provisionalWarehouse, localitiesEnabled = false, localityNumber = null, onChange, onAdd, onView }: Props) {
+export default function WarehouseRouteBuilder({ route, plan, warehouseName, disabled, provisionalWarehouse, localitiesEnabled = false, localityNumber = null, origin, onChange, onAdd, onView }: Props) {
   const [activeKind, setActiveKind] = useState<WarehouseSheetKind | null>(null);
   const formats = warehouseRouteFormats(localitiesEnabled);
   const destination = plan.nodes.at(-1);
@@ -63,20 +63,27 @@ export default function WarehouseRouteBuilder({ route, plan, warehouseName, disa
   const complete = plan.valid && plan.activeCount > 0 && plan.newCount === 0 && destination;
   return <section data-testid="warehouse-route-builder" aria-labelledby="warehouse-route-heading" className="rounded border border-slate-200 bg-white p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex items-center gap-2"><h3 id="warehouse-route-heading" className="text-sm font-semibold text-slate-800">Crear recorrido de ubicación</h3><AdministrationHelp title="Identificadores de cada nivel"><p>Cada recorrido describe una rama del almacén. Una rama puede tener zona y estantería; otra, pasillo, estantería, nivel y posición.</p><p>Los ceros indican que ese nivel no está habilitado en el recorrido. No crean ubicaciones físicas ni cambian el estado operativo del almacén.</p><p>{localitiesEnabled ? "Ejemplo: localidad S1, almacén 2, zona GM1, pasillo 01, estantería AB y nivel 03 forman S1-ALM2-GM1-01-AB-03-0. El nivel se muestra con dos dígitos." : "Ejemplo: zona TRD y estantería AA, con los demás niveles en cero, forman ALM-01-TRD-00-AA-0-0. Si solo existe el almacén, se agregan 2 ubicaciones: la zona y la estantería."}</p><p>Al cambiar AA por AB, se reutiliza la zona TRD y se agrega una estantería. El nombre es opcional; las ubicaciones existentes conservan su nombre y uso.</p></AdministrationHelp></div>
-      <button type="button" disabled={disabled} onClick={() => { setActiveKind(null); onChange(emptyWarehouseRoute(localitiesEnabled)); }} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 disabled:opacity-40"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Limpiar recorrido</button>
+      <div className="flex items-center gap-2"><h3 id="warehouse-route-heading" className="text-sm font-semibold text-slate-800">Crear recorrido de ubicación</h3>
+        <AdministrationHelp title="Identificadores de cada nivel">
+          <p>Complete los identificadores de las divisiones físicas de esta rama. El nombre de cada ubicación es opcional.</p>
+          <p>{localitiesEnabled ? "Por ejemplo, dentro del almacén 4 de la sucursal 1, escriba AA en Estantería y 02 en Bandeja. Con zona, pasillo y posición en cero, la etiqueta es S1-ALM4-000-00-AA-02-0." : "Por ejemplo, una zona TRD y un anaquel AA en el almacén 1 forman ALM-01-TRD-00-AA-0-0. Deje los demás identificadores en cero."}</p>
+          <p>Los ceros representan divisiones omitidas. Cada identificador existente se reutiliza dentro de su ubicación superior.</p>
+        </AdministrationHelp>
+      </div>
+      <button type="button" disabled={disabled} onClick={() => { setActiveKind(null); onChange(origin?.route ?? emptyWarehouseRoute(localitiesEnabled)); }} className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 disabled:opacity-40"><RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />Limpiar recorrido</button>
     </div>
     <div className="mt-3 grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <div className="min-w-0 xl:col-start-1 xl:row-start-1">
         <div className="hidden grid-cols-[minmax(150px,1fr)_80px_minmax(140px,1.2fr)] gap-x-3 border-b border-slate-100 pb-1 text-[11px] font-semibold text-slate-500 sm:grid"><span>Nivel y formato</span><span>Identificador</span><span>Nombre · opcional</span></div>
         {SHEET_KINDS.map((kind) => {
           const format = formats[kind]; const field = route[kind];
+          const fixed = origin?.fixedKinds.includes(kind) ?? false;
           let omitted = false;
           try { omitted = /^0+$/.test(normalizeWarehouseRouteIdentifier(kind, field.identifier, localitiesEnabled)); } catch { /* Display the format error below. */ }
           return <div key={kind} onFocusCapture={() => setActiveKind(kind)} className="grid grid-cols-[minmax(0,1fr)_80px] items-start gap-x-3 gap-y-1 border-b border-slate-100 py-2 focus-within:bg-sky-50 sm:grid-cols-[minmax(150px,1fr)_80px_minmax(140px,1.2fr)]">
             <div><p className="text-xs font-medium leading-4 text-slate-700">{format.label}</p><p id={`route-format-${kind}`} className="mt-0.5 text-[11px] leading-4 text-slate-500">{format.format}<br /><span className="font-mono">{format.zero}</span> = sin este nivel</p></div>
-            <RouteIdentifierInput kind={kind} value={field.identifier} disabled={disabled} invalid={Boolean(plan.errors[kind])} localitiesEnabled={localitiesEnabled} onChange={(identifier) => onChange({ ...route, [kind]: { ...field, identifier } })} />
-            <input aria-label={`Nombre de ${SHEET_KIND_LABELS[kind].toLowerCase()}`} disabled={disabled || omitted} maxLength={160} value={field.name} placeholder={omitted ? "Sin este nivel" : `${SHEET_KIND_LABELS[kind]} · opcional`} onChange={(event) => onChange({ ...route, [kind]: { ...field, name: event.target.value } })} className={`${COMPACT_FORM_FIELD} col-span-2 w-full sm:col-span-1`} />
+            <RouteIdentifierInput kind={kind} value={field.identifier} disabled={disabled || fixed} invalid={Boolean(plan.errors[kind])} localitiesEnabled={localitiesEnabled} onChange={(identifier) => onChange({ ...route, [kind]: { ...field, identifier } })} />
+            <input aria-label={`Nombre de ${SHEET_KIND_LABELS[kind].toLowerCase()}`} disabled={disabled || fixed || omitted} maxLength={160} value={field.name} placeholder={omitted ? "Sin este nivel" : `${SHEET_KIND_LABELS[kind]} · opcional`} onChange={(event) => onChange({ ...route, [kind]: { ...field, name: event.target.value } })} className={`${COMPACT_FORM_FIELD} col-span-2 w-full sm:col-span-1`} />
             {plan.errors[kind] && <p id={`route-error-${kind}`} className="col-span-2 text-[11px] leading-4 text-red-800 sm:col-span-3">{plan.errors[kind]}</p>}
             {activeKind === kind && plan.label && <p className="col-span-full break-words text-xs text-sky-900 xl:hidden"><span className="font-medium">{plan.nodes.map((node) => node.name).join(" › ")}</span> · <code className="break-all">{plan.label}</code></p>}
           </div>;
@@ -92,7 +99,7 @@ export default function WarehouseRouteBuilder({ route, plan, warehouseName, disa
             <code className="break-all text-[11px] text-slate-600">{node.label}</code>
           </li>)}
         </ol>
-        <p className="mt-2 text-[11px] text-slate-600">{plan.newCount} {plan.newCount === 1 ? "nueva" : "nuevas"} · {plan.existingCount} {plan.existingCount === 1 ? "existente" : "existentes"} · {plan.stagedCount} ya en la hoja</p>
+        <p className="mt-2 text-[11px] text-slate-600">{plan.newCount} {plan.newCount === 1 ? "nueva" : "nuevas"} · {plan.existingCount} {plan.existingCount === 1 ? "existente" : "existentes"}{!origin && <> · {plan.stagedCount} ya en la hoja</>}</p>
         <div className="mt-2 border-t border-slate-200 pt-2">
           <h4 className="text-xs font-semibold text-slate-700">Nomenclatura de la ubicación</h4>
           <p data-testid="warehouse-route-label" className={plan.label ? "mt-0.5 break-all font-mono text-sm font-semibold text-[#003366]" : "mt-0.5 text-xs text-red-800"}>{plan.label ?? (invalidKind ? `Revise el campo de ${SHEET_KIND_LABELS[invalidKind].toLowerCase()}` : "Recorrido por revisar")}</p>
@@ -100,12 +107,13 @@ export default function WarehouseRouteBuilder({ route, plan, warehouseName, disa
           {plan.label && <p className="mt-1 text-[11px] text-slate-600">Los ceros indican niveles omitidos.</p>}
           {localitiesEnabled && localityNumber === null && <p className="mt-1 text-[11px] text-slate-500">Localidad sin asignar. Complete el número en la ficha para formar la etiqueta con S.</p>}
           {provisionalWarehouse && <p className="mt-1 text-[11px] text-slate-500">{localitiesEnabled && localityNumber !== null ? "ALM?" : "ALM-??"} se completará con el número automático al guardar.</p>}
+          {origin?.provisional && <p className="mt-1 text-[11px] text-slate-500">La numeración de la ubicación de partida se confirmará al guardar.</p>}
         </div>
         {plan.error && <p role="alert" className="mt-2 text-xs text-red-800">{plan.error}</p>}
         {plan.valid && plan.activeCount === 0 && <p className="mt-2 text-xs text-slate-500">Complete un identificador para incluir ese nivel.</p>}
-        {plan.valid && plan.activeCount > 0 && plan.newCount === 0 && <p className="mt-2 text-xs text-slate-600">Este recorrido ya está completo entre las ubicaciones existentes y las filas de la hoja.</p>}
+        {plan.valid && plan.activeCount > 0 && plan.newCount === 0 && <p className="mt-2 text-xs text-slate-600">{origin ? "Este recorrido ya existe. Complete un identificador para añadir otra ubicación." : "Este recorrido ya está completo entre las ubicaciones existentes y las filas de la hoja."}</p>}
       </div>
     </div>
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="max-w-lg text-[11px] leading-5 text-slate-500">Agregue el recorrido a la hoja; después podrá asignar el uso de cada ubicación. Guardar hoja confirma todas las filas.</p>{complete ? <button type="button" data-testid="warehouse-route-open" disabled={disabled} onClick={() => onView(destination)} className={WAREHOUSE_BUTTON}>{destination.status === "existing" ? "Abrir ubicación existente" : "Ver fila en la hoja"}</button> : <button type="button" onClick={onAdd} disabled={disabled || !plan.valid || plan.newCount === 0} className={WAREHOUSE_BUTTON}><Plus className="h-4 w-4" aria-hidden="true" />Agregar recorrido a la hoja</button>}</div>
+    {!origin && <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="max-w-lg text-[11px] leading-5 text-slate-500">Agregue el recorrido a la hoja; después podrá asignar el uso de cada ubicación. Guardar hoja confirma todas las filas.</p>{complete ? <button type="button" data-testid="warehouse-route-open" disabled={disabled} onClick={() => onView(destination)} className={WAREHOUSE_BUTTON}>{destination.status === "existing" ? "Abrir ubicación existente" : "Ver fila en la hoja"}</button> : <button type="button" onClick={onAdd} disabled={disabled || !plan.valid || plan.newCount === 0} className={WAREHOUSE_BUTTON}><Plus className="h-4 w-4" aria-hidden="true" />Agregar recorrido a la hoja</button>}</div>}
   </section>;
 }

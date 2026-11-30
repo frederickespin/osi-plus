@@ -1,7 +1,8 @@
-import { canPlaceWarehouseAddressKind, formatWarehouseAddress, normalizeWarehouseAddressIdentifier, warehouseAddressIdentifier, warehouseAddressSegments, warehouseAddressSegmentsFromIdentifier, type WarehouseAddressSegments } from "../../shared/warehouseSheetAddress.js";
+import { allocateWarehouseAddressOrdinal, canPlaceWarehouseAddressKind, formatWarehouseAddress, normalizeWarehouseAddressIdentifier, warehouseAddressIdentifier, warehouseAddressOrdinal, warehouseAddressSegments, warehouseAddressSegmentsFromIdentifier, warehouseAddressToken, type WarehouseAddressSegments } from "../../shared/warehouseSheetAddress.js";
 import { formatWarehouseDisplayAddress } from "../../shared/warehouseLocalityAddress.js";
 import { SHEET_KIND_LABELS, SHEET_KINDS, SHEET_ROW_LIMIT, existingParentKey, newParentKey, warehouseSheetChange, type SheetDraft, type SheetDraftRow } from "./sheetDraft";
-import type { WarehouseSheet, WarehouseSheetKind } from "./sheetTypes";
+import type { WarehouseSheet, WarehouseSheetKind, WarehouseSheetLocation } from "./sheetTypes";
+import { locationLineage } from "./locationTree";
 
 export type WarehouseRouteField = Readonly<{ identifier: string; name: string }>;
 export type WarehouseRouteDraft = Readonly<Record<WarehouseSheetKind, WarehouseRouteField>>;
@@ -9,7 +10,7 @@ export const ROUTE_FORMATS: Readonly<Record<WarehouseSheetKind, Readonly<{ label
   ZONE: { label: "Zona", format: "3 caracteres · letras o números", example: "TRD, A01 o 001", zero: "000", width: 3, numeric: false },
   AISLE: { label: "Pasillo", format: "2 dígitos · 01–99", example: "01", zero: "00", width: 2, numeric: true },
   RACK: { label: "Estantería / anaquel", format: "2 letras · AA–ZZ", example: "AA", zero: "00", width: 2, numeric: false },
-  LEVEL: { label: "Nivel de la estantería", format: "1 dígito · 1–9", example: "1", zero: "0", width: 1, numeric: true },
+  LEVEL: { label: "Bandeja / nivel del anaquel", format: "1 dígito · 1–9", example: "1", zero: "0", width: 1, numeric: true },
   BIN: { label: "Posición", format: "1 dígito · 1–4", example: "1", zero: "0", width: 1, numeric: true },
 };
 
@@ -38,6 +39,42 @@ export function warehouseRouteFromLocation(sheet: WarehouseSheet | undefined, lo
   const address = sheet?.locations.find((location) => location.locationRef === locationRef)?.address;
   if (!address) return route;
   return Object.fromEntries(SHEET_KINDS.map((kind) => [kind, { identifier: displayWarehouseRouteIdentifier(kind, warehouseAddressIdentifier(kind, address), localitiesEnabled), name: "" }])) as Record<WarehouseSheetKind, WarehouseRouteField>;
+}
+
+export type WarehouseRouteOrigin = Readonly<{
+  route: WarehouseRouteDraft; fixedKinds: readonly WarehouseSheetKind[];
+  ancestors: readonly WarehouseSheetLocation[]; provisional: boolean; error?: string;
+}>;
+
+/** The + action extends the selected physical row, including rows created before nomenclature was introduced. */
+export function warehouseRouteOrigin(sheet: WarehouseSheet, parentRef: string, localitiesEnabled: boolean): WarehouseRouteOrigin {
+  const route = { ...emptyWarehouseRoute(localitiesEnabled) };
+  const parent = sheet.locations.find((row) => row.locationRef === parentRef);
+  const lineage = parent ? locationLineage(sheet, parent) : [];
+  const ancestors = lineage.slice(1);
+  const fixedKinds = SHEET_KINDS.slice(0, SHEET_KINDS.indexOf(parent?.kind as WarehouseSheetKind) + 1);
+  const provisional = ancestors.some((row) => !row.address);
+  const origin = { route, fixedKinds, ancestors, provisional };
+  if (!parent || lineage[0].locationRef !== sheet.rootLocationRef) return { ...origin, error: "Actualice el listado para comprobar la ubicación de partida." };
+  const types = ["WAREHOUSE_ROOT"];
+  for (const row of ancestors) {
+    if (!canPlaceWarehouseAddressKind(row.kind, types)) return { ...origin, error: "La estructura de esta ubicación no admite un recorrido con nomenclatura." };
+    const kind = row.kind as WarehouseSheetKind;
+    let identifier: string;
+    if (row.address) identifier = warehouseAddressIdentifier(kind, row.address);
+    else {
+      // Saving a child assigns its unnumbered ancestors the first available ordinal.
+      const occupied = sheet.locations.filter((other) => other.parentLocationRef === row.parentLocationRef && other.kind === kind && other.address)
+        .map((other) => warehouseAddressIdentifier(kind, other.address!))
+        .filter((token) => kind !== "ZONE" || /^\d+$/.test(token))
+        .map((token) => warehouseAddressOrdinal(kind, token));
+      try { identifier = warehouseAddressToken(kind, allocateWarehouseAddressOrdinal(kind, occupied)); }
+      catch { return { ...origin, error: `Se agotaron los identificadores de ${SHEET_KIND_LABELS[kind].toLowerCase()} dentro de esa ubicación.` }; }
+    }
+    route[kind] = { identifier: displayWarehouseRouteIdentifier(kind, identifier, localitiesEnabled), name: row.name };
+    types.push(kind);
+  }
+  return origin;
 }
 
 const controls = (value: string) => Array.from(value).some((char) => char.charCodeAt(0) <= 31 || char.charCodeAt(0) === 127);
@@ -73,7 +110,7 @@ export type WarehouseRoutePlan = Readonly<{
 }>;
 
 /** Match only persisted addresses and explicit identifiers already staged in the worksheet. */
-export function planWarehouseRoute(route: WarehouseRouteDraft, draft: SheetDraft, sheet?: WarehouseSheet, id: () => string = () => crypto.randomUUID(), options: { localitiesEnabled?: boolean } = {}): WarehouseRoutePlan {
+export function planWarehouseRoute(route: WarehouseRouteDraft, draft: SheetDraft, sheet?: WarehouseSheet, id: () => string = () => crypto.randomUUID(), options: { localitiesEnabled?: boolean; origin?: WarehouseRouteOrigin } = {}): WarehouseRoutePlan {
   const formats = warehouseRouteFormats(options.localitiesEnabled);
   const locality = Object.hasOwn(draft, "localityNumber") ? draft.localityNumber ?? null : sheet?.localityNumber ?? null;
   const errors: Partial<Record<WarehouseSheetKind, string>> = {};
@@ -108,6 +145,7 @@ export function planWarehouseRoute(route: WarehouseRouteDraft, draft: SheetDraft
     stagedCount: nodes.filter((node) => node.status === "staged").length,
     activeCount: kinds.length, valid: Object.keys(errors).length === 0 && !error,
   });
+  if (options.origin?.error) return result(options.origin.error);
   if (Object.keys(errors).length) return result();
   let parentKey = "";
   const root = sheet?.locations.find((location) => location.locationRef === sheet.rootLocationRef);
@@ -116,7 +154,8 @@ export function planWarehouseRoute(route: WarehouseRouteDraft, draft: SheetDraft
   for (const kind of kinds) {
     const identifier = identifiers[kind]!;
     const requestedName = route[kind].name.trim();
-    const existing = (sheet?.locations ?? []).filter((location) => {
+    const ancestor = options.origin?.ancestors.find((row) => row.kind === kind);
+    const existing = ancestor ? [ancestor] : (sheet?.locations ?? []).filter((location) => {
       if (location.kind !== kind || !location.address) return false;
       const key = location.parentLocationRef ? normalizedParent(existingParentKey(location.parentLocationRef)) : "";
       return key === parentKey && warehouseAddressIdentifier(kind, location.address) === identifier;

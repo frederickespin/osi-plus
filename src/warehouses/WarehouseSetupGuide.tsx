@@ -79,18 +79,18 @@ const lessons: Record<GuideTopic, SetupLesson> = {
   },
   spaces: {
     title: "Crear el almacén y sus ubicaciones",
-    purpose: "Prepara dos niveles contiguos del mismo anaquel. La etiqueta te permitirá encontrar cada nivel en el listado.",
+    purpose: "Registra dos bandejas del mismo anaquel en un almacén de herramientas. La etiqueta identifica cada bandeja aunque dejes el nombre en blanco.",
     steps: [
-      <>En <strong>Espacios y ubicaciones</strong>, busca el almacén. Abre su <strong>lápiz</strong> si ya existe o pulsa <strong>Nuevo almacén</strong>. Escribe el nombre. Puedes asignar localidad, uso y encargado.</>,
-      <>En <strong>Crear recorrido de ubicación</strong>, completa los identificadores físicos. Para el ejemplo, usa el anaquel <strong>AA</strong> y el nivel <strong>02</strong>. Deja en cero las divisiones que no existen.</>,
-      <>Comprueba en la vista previa que el recorrido termine en el anaquel <strong>AA</strong>, nivel <strong>02</strong>. Pulsa <strong>Agregar recorrido a la hoja</strong>. Cambia el nivel a <strong>03</strong> y observa ese tramo de la etiqueta. Vuelve a agregar el recorrido para preparar el segundo nivel dentro del mismo anaquel.</>,
-      <>Revisa las filas en <strong>Estructura de ubicaciones</strong> y pulsa <strong>Guardar hoja</strong>. Despliega el árbol del almacén o busca la etiqueta para comprobar el resultado.</>,
+      <>En <strong>Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> de la fila del almacén. Si aparece <strong>Localidad (opcional)</strong>, puedes escribir el número de la sucursal para incluirlo en la etiqueta. Por ejemplo, <strong>1</strong> corresponde a <strong>S1</strong>.</>,
+      <>Escribe <strong>AA</strong> en anaquel y <strong>02</strong> en bandeja. Deja zona en <strong>000</strong>, pasillo en <strong>00</strong> y posición en <strong>0</strong>. Puedes dejar los nombres en blanco.</>,
+      <>Revisa la etiqueta y el recorrido antes de pulsar <strong>Guardar recorrido</strong>. En el árbol verás el anaquel AA directamente bajo el almacén y la bandeja 02 dentro del anaquel.</>,
+      <>Para añadir otra bandeja, pulsa el <strong>+</strong> del anaquel <strong>AA</strong>, escribe <strong>03</strong> en bandeja y guarda. Las dos bandejas comparten el mismo anaquel.</>,
     ],
     example: <ExampleFields rows={[
-      ["Almacén", "Almacén de guardamuebles"],
+      ["Almacén", "Almacén de herramientas"],
       ["Localidad", "1 (recinto S1)"],
       ["Zona / pasillo", "000 / 00"],
-      ["Estantería / nivel / posición", "AA / 02 / 0"],
+      ["Anaquel / bandeja / posición", "AA / 02 / 0"],
     ]} />,
     check: "Si el sistema asignó el almacén 4, la primera etiqueta será S1-ALM4-000-00-AA-02-0 y la segunda terminará en AA-03-0. Usa el número confirmado en tu hoja.",
   },
@@ -114,9 +114,9 @@ const lessons: Record<GuideTopic, SetupLesson> = {
     title: "Preparar una zona de salida",
     purpose: "Registra el área de piso donde esperarían los efectos de clientes que excedan el espacio contratado.",
     steps: [
-      <>En <strong>Almacenes → Espacios y ubicaciones</strong>, abre el almacén con el lápiz y busca <strong>Crear recorrido de ubicación</strong>.</>,
+      <>En <strong>Almacenes → Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> de la fila del almacén.</>,
       <>Escribe <strong>SAL</strong> en Zona y <strong>Salida temporal</strong> en su nombre. Deja en cero el pasillo, la estantería, el nivel y la posición.</>,
-      <>Pulsa <strong>Agregar recorrido a la hoja</strong> y luego <strong>Guardar hoja</strong>.</>,
+      <>Revisa la etiqueta y pulsa <strong>Guardar recorrido</strong>.</>,
       <>En <strong>Administración → Accesos a almacenes → Recepción</strong>, elige el almacén y selecciona la ubicación activa en <strong>Salida temporal de excedentes</strong>. Revisa descarga, gracia, cargo diario y moneda antes de pulsar <strong>Guardar</strong>.</>,
     ],
     example: <ExampleFields rows={[

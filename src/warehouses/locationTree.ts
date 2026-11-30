@@ -6,11 +6,11 @@ export const LOCATION_KIND_LABELS: Readonly<Record<string, string>> = Object.fre
   QUARANTINE: "Cuarentena", OTHER: "Otra ubicación",
 });
 
-export function locationLineage(warehouse: WarehouseRow, location: WarehouseLocationRow) {
+export function locationLineage<T extends WarehouseLocationRow>(warehouse: { locations: readonly T[] }, location: T) {
   const byRef = new Map(warehouse.locations.map((row) => [row.locationRef, row]));
-  const lineage: WarehouseLocationRow[] = [];
+  const lineage: T[] = [];
   const seen = new Set<string>();
-  let current: WarehouseLocationRow | undefined = location;
+  let current: T | undefined = location;
   while (current && !seen.has(current.locationRef)) {
     seen.add(current.locationRef);
     lineage.unshift(current);

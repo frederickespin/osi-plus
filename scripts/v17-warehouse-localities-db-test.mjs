@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { PrismaClient } from "@prisma/client";
 import { canonicalPayloadHash } from "../api/_lib/materialsInventoryContract.js";
+import { createWarehouse, createWarehouseLocation } from "../api/_lib/materialsInventoryDomain.js";
 import { listWarehouseSheets, saveWarehouseSheet } from "../api/_lib/warehouseSheetDomain.js";
 import { validateV17ServicesTestUrl, verifyV17ServicesLocalDatabase } from "./v17-services-local-target.mjs";
 import { createWarehouseConfigurationPg17LocalPrisma } from "./v17-warehouse-configuration-pg17-local-target.mjs";
@@ -134,4 +135,39 @@ test("localities do not bypass tenant authorization and OFF rejects only the new
   for (const localityNumber of [1, null]) await assert.rejects(() => saveWarehouseSheet(prisma, ctx, command(edit(previous, { localityNumber })), legacy), /WAREHOUSE_LOCALITIES_DISABLED/);
   assert.equal((await listWarehouseSheets(prisma, ctx, enabled)).warehouses.some((item) => item.warehouseRef === foreignWarehouse.warehouseRef), false);
   assert.equal((await get(foreignWarehouse.warehouseRef, foreign)).localityNumber, 1);
+});
+
+test("saving a rack and shelf from a legacy zone keeps its original identity and skips the aisle", async () => {
+  const inventoryCommand = (operation, input) => {
+    const requestId = crypto.randomUUID();
+    return { ...input, requestId, payloadHash: canonicalPayloadHash({ operation, requestId, ...input }) };
+  };
+  const warehouse = await createWarehouse(prisma, ctx, inventoryCommand("WAREHOUSE_CREATE", { name: "Almacén de herramientas" }));
+  const createZone = (name) => createWarehouseLocation(prisma, ctx, inventoryCommand("WAREHOUSE_LOCATION_CREATE", {
+    warehouseRef: warehouse.warehouseRef, parentLocationRef: warehouse.locations[0].locationRef, kind: "ZONE", name,
+  }));
+  const zone = await createZone("LONG-TERM");
+  const sibling = await createZone("Reserva");
+  const before = await get(warehouse.warehouseRef);
+  assert.equal(before.warehouseNumber, null);
+  assert.ok(before.locations.every((item) => item.address === null));
+
+  const rack = { ...row("RACK", "AA"), parentLocationRef: zone.locationRef, name: "Estantería AA" };
+  const level = { ...row("LEVEL", "2", rack.rowId), name: "Nivel 02" };
+  const input = command(edit(before, { localityNumber: 1, rows: [rack, level] }));
+  const result = await saveWarehouseSheet(prisma, ctx, input, enabled);
+  assert.deepEqual(await saveWarehouseSheet(prisma, ctx, input, enabled), result);
+  const saved = await get(warehouse.warehouseRef);
+  assert.equal(saved.locations.length, before.locations.length + 2);
+  const savedZone = saved.locations.find((item) => item.locationRef === zone.locationRef);
+  assert.equal(savedZone.name, zone.name);
+  assert.equal(savedZone.code, zone.code);
+  assert.equal(savedZone.path, zone.path);
+  assert.equal(savedZone.address.zoneNumber, 1);
+  assert.equal(saved.locations.find((item) => item.locationRef === sibling.locationRef).address, null);
+  const savedRack = saved.locations.find((item) => item.kind === "RACK");
+  const savedLevel = saved.locations.find((item) => item.kind === "LEVEL");
+  assert.equal(savedRack.parentLocationRef, zone.locationRef);
+  assert.equal(savedLevel.parentLocationRef, savedRack.locationRef);
+  assert.equal(savedLevel.address.displayLabel, `S1-ALM${saved.warehouseNumber}-001-00-AA-02-0`);
 });

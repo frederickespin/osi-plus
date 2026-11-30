@@ -95,6 +95,22 @@ test("explicit legacy edit adopts supported addresses, preserves unsupported row
   }
   assert.deepEqual(await prisma.materialInventoryMovement.findMany({ where: { tenantId: ctx.tenantId }, orderBy: { id: "asc" } }), initialMovements);
 });
+
+test("sheet saves a zone when the connection starts outside the warehouse schema", async () => {
+  const pooledConnection = {
+    $transaction: (execute, options) => prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL search_path = pg_catalog, public`;
+      return execute(tx);
+    }, options),
+  };
+  const input = command("WAREHOUSE_SHEET_SAVE", createBody({ rows: [newRow({ name: "LONG-TERM" })] }));
+  const result = await saveWarehouseSheet(pooledConnection, ctx, input);
+  const zones = result.warehouse.locations.filter((location) => location.kind === "ZONE");
+  assert.equal(zones.length, 1);
+  assert.equal(zones[0].parentLocationRef, result.warehouse.rootLocationRef);
+  assert.equal(zones[0].name, "LONG-TERM");
+  assert.deepEqual(await saveWarehouseSheet(pooledConnection, ctx, input), result);
+});
 test("old20A rename invalidates sheet header version and no partial sheet changes survive", async () => {
   const previous = await sheet(legacy.warehouseRef);
   await updateWarehouse(prisma, ctx, previous.warehouseRef, command("WAREHOUSE_UPDATE", { expectedVersion: previous.version, name: "Cambio20A" }, { warehouseRef: previous.warehouseRef }));

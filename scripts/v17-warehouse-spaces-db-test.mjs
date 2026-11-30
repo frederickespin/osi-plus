@@ -72,6 +72,23 @@ test("distinct concurrent child commands keep separate identities and valid hier
   for (const entry of children) { assert.equal(entry.parentLocationRef, child.locationRef); assert.equal(entry.depth, 2); }
 });
 
+test("a child and its retry use the same location when the connection starts outside the warehouse schema", async () => {
+  const sessionWithoutOsi = {
+    $transaction: (work, options) => prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL search_path = pg_catalog`;
+      const [scope] = await tx.$queryRaw`SELECT to_regclass('material_locations') IS NULL AS missing_parent_table`;
+      assert.equal(scope.missing_parent_table, true);
+      return work(tx);
+    }, options),
+  };
+  const input = command("WAREHOUSE_LOCATION_CREATE", childPayload(secondWarehouse, secondWarehouse.locations[0], "Zona de largo plazo"));
+  const created = await createWarehouseLocation(sessionWithoutOsi, ctx, input);
+  assert.equal(created.parentLocationRef, secondWarehouse.locations[0].locationRef);
+  assert.deepEqual(await createWarehouseLocation(sessionWithoutOsi, ctx, input), created);
+  assert.equal(await prisma.materialLocation.count({ where: { tenantId: ctx.tenantId, warehouse: { warehouseRef: secondWarehouse.warehouseRef }, name: "Zona de largo plazo" } }), 1);
+  assert.equal(await prisma.materialInventoryCommand.count({ where: { tenantId: ctx.tenantId, requestId: input.requestId } }), 1);
+});
+
 test("cross-warehouse and cross-tenant parents are opaque not-found failures", async () => {
   for (const payload of [childPayload(warehouse, secondWarehouse.locations[0]), childPayload(warehouse, foreignWarehouse.locations[0]), childPayload(foreignWarehouse, root)]) {
     const input = command("WAREHOUSE_LOCATION_CREATE", payload);

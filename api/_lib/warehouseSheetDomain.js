@@ -150,6 +150,8 @@ async function mutate(prisma, context, input, execute) {
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`warehouse-command:${context.tenantId}:${input.requestId}`}, 0))`);
         const actor = await revalidateActor(tx, context, true);
         const prior = await replay(tx, actor, input); if (prior) return prior;
+        // The location hierarchy trigger resolves its parent table through search_path.
+        await tx.$executeRaw(Prisma.sql`SET LOCAL search_path = pg_catalog, osi, pg_temp`);
         await advanceWarehouseLocationPolicyEpoch(tx, actor.tenantId);
         return execute(tx, actor);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 30000 });

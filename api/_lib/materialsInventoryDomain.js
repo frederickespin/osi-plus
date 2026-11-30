@@ -138,6 +138,8 @@ async function warehouseMutation(prisma, context, input, execute) {
         await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`warehouse-command:${context.tenantId}:${input.requestId}`}, 0))`);
         const replay = await commandReplay(tx, context.tenantId, input.requestId, input.payloadHash);
         if (replay) return replay;
+        // The location hierarchy trigger resolves its parent table through the session search path.
+        await tx.$executeRaw(Prisma.sql`SET LOCAL search_path = pg_catalog, osi, pg_temp`);
         return execute(tx);
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 5000, timeout: 20000 });
     } catch (error) {

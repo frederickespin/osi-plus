@@ -1,4 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { BookOpen, CircleHelp, X } from "lucide-react";
 import { AdministrationIconAction } from "@/administration/AdministrationHelp";
 import { COMPACT_FORM_FIELD } from "@/components/ui/compact-form";
@@ -21,7 +22,7 @@ export function ExampleFields({ rows }: { rows: readonly (readonly [string, stri
 }
 
 export default function AdministrationSetupGuide<Topic extends string>({
-  title, actions, navigation, activeTopic, topics, labels, lessons, setupOrder, children,
+  title, actions, navigation, activeTopic, topics, labels, lessons, setupOrder, triggerContainer, panelActions, children,
 }: {
   title: string;
   actions?: ReactNode;
@@ -31,6 +32,8 @@ export default function AdministrationSetupGuide<Topic extends string>({
   labels: Record<Topic, string>;
   lessons: Record<Topic, SetupLesson>;
   setupOrder?: readonly Topic[];
+  triggerContainer?: HTMLElement | null;
+  panelActions?: ReactNode;
   children: ReactNode;
 }) {
   const panelId = useId();
@@ -52,19 +55,21 @@ export default function AdministrationSetupGuide<Topic extends string>({
     trigger.current?.focus();
   }
 
+  const guideButton = <button ref={trigger} type="button" aria-label={`Guía de ${title}`}
+    aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={toggle}
+    className={"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold hover:bg-sky-50 hover:text-[#003366] " +
+      (open ? "bg-sky-100 text-[#003366]" : "text-slate-600")}>
+    <CircleHelp aria-hidden="true" className="size-4 shrink-0" />Guía
+  </button>;
+
   return <>
-    <header className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
+    {triggerContainer === undefined ? <header className="flex items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
       <div className="flex items-center gap-1">
         <h2 className="text-base font-semibold text-slate-950">{title}</h2>
-        <button ref={trigger} type="button" aria-label={`Guía de ${title}`}
-          aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={toggle}
-          className={"inline-flex h-8 items-center gap-1 rounded px-2 text-xs font-semibold hover:bg-sky-50 hover:text-[#003366] " +
-            (open ? "bg-sky-100 text-[#003366]" : "text-slate-600")}>
-          <CircleHelp aria-hidden="true" className="size-4 shrink-0" />Guía
-        </button>
+        {guideButton}
       </div>
       {actions}
-    </header>
+    </header> : triggerContainer && createPortal(guideButton, triggerContainer)}
     {navigation}
     <div className={open ? "grid min-w-0 gap-2 pt-2 xl:grid-cols-[minmax(0,1fr)_18.5rem] xl:items-start" : "min-w-0"}>
       {open && <aside id={panelId} aria-labelledby={titleId}
@@ -73,9 +78,12 @@ export default function AdministrationSetupGuide<Topic extends string>({
           <h3 id={titleId} className="flex items-center gap-1.5 text-sm font-bold text-[#003366]">
             <BookOpen aria-hidden="true" className="size-4 shrink-0" />Guía de configuración
           </h3>
-          <AdministrationIconAction label="Cerrar guía" onClick={close} className="border-transparent">
-            <X aria-hidden="true" className="size-4" />
-          </AdministrationIconAction>
+          <div className="flex shrink-0 items-center gap-1">
+            {panelActions}
+            <AdministrationIconAction label="Cerrar guía" onClick={close} className="border-transparent">
+              <X aria-hidden="true" className="size-4" />
+            </AdministrationIconAction>
+          </div>
         </div>
         <div className="flex items-center gap-2 border-b border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700">
           <label htmlFor={topicId}>Tema de ayuda</label>

@@ -3,6 +3,7 @@ import { Archive, ArrowLeft, Boxes, ChevronDown, ChevronRight, Hammer, Settings,
 import { CanonicalAccessDenied } from "@/components/auth/CanonicalAccessDenied";
 import { COMPACT_FORM_FIELD } from "@/components/ui/compact-form";
 import { isWarehouseSectionAllowed, warehouseSectionFromRoute, WAREHOUSE_SECTION_GROUPS, type WarehouseSection, type WarehouseSectionGroupId, type WarehouseSectionId } from "./warehouseSections";
+import WarehouseSetupGuide, { type WarehouseSetupTopic } from "./WarehouseSetupGuide";
 
 const WarehouseSpaces = lazy(() => import("./WarehouseSpaces"));
 const WarehouseConfiguration = lazy(() => import("./WarehouseConfiguration"));
@@ -11,6 +12,9 @@ const ToolsEquipmentApp = lazy(() => import("@/tools-equipment/ToolsEquipmentApp
 const CustomerCustodyApp = lazy(() => import("@/customer-custody/CustomerCustodyApp"));
 
 const ICONS = { spaces: Warehouse, configuration: Settings, materials: Boxes, equipment: Hammer, "customer-custody": Archive };
+const GUIDE_TOPICS: Partial<Record<WarehouseSectionId, WarehouseSetupTopic>> = {
+  spaces: "spaces", configuration: "uses", "customer-custody": "spaces",
+};
 
 type Props = Readonly<{
   authorization?: string;
@@ -24,10 +28,12 @@ type Props = Readonly<{
 
 export default function WarehouseWorkspace({ authorization, pathname, sections, effectivePermissions, deniedPermissions, onNavigate, onUnauthorized }: Props) {
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<WarehouseSectionGroupId>>(new Set());
+  const [guideTriggerContainer, setGuideTriggerContainer] = useState<HTMLSpanElement | null>(null);
   const authorizedSections = sections.filter((section) => isWarehouseSectionAllowed(section, effectivePermissions, deniedPermissions));
   const requested = warehouseSectionFromRoute(pathname);
   const selected = pathname === "/warehouses" ? authorizedSections[0] : authorizedSections.find((section) => section.id === requested?.id);
   if (!selected) return <CanonicalAccessDenied onReturnToSafeRoute={() => onNavigate("/hub")} />;
+  const guideTopic = GUIDE_TOPICS[selected.id];
 
   const navigate = (event: MouseEvent<HTMLAnchorElement>, route: string) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -50,6 +56,7 @@ export default function WarehouseWorkspace({ authorization, pathname, sections, 
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-5 gap-y-1">
         <a href="/hub" onClick={(event) => navigate(event, "/hub")} className="inline-flex min-h-10 items-center gap-2 rounded px-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0070a8]"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Volver al Hub</a>
         <h1 className="border-l border-slate-200 pl-5 text-xl font-bold text-[#003366]">Almacenes</h1>
+        {guideTopic && <span ref={setGuideTriggerContainer} />}
       </div>
     </header>
     <div className="mx-auto max-w-[1600px] lg:grid lg:grid-cols-[225px_minmax(0,1fr)]">
@@ -68,7 +75,9 @@ export default function WarehouseWorkspace({ authorization, pathname, sections, 
       </aside>
       <main aria-label={selected.label} className="min-w-0 px-4 py-4 sm:px-5">
         <Suspense fallback={<p role="status" className="py-8 text-center text-sm text-slate-500">Cargando {selected.label}…</p>}>
-          {renderSection(selected.id)}
+          {guideTopic
+            ? <WarehouseSetupGuide activeTopic={guideTopic} triggerContainer={guideTriggerContainer}>{renderSection(selected.id)}</WarehouseSetupGuide>
+            : renderSection(selected.id)}
         </Suspense>
       </main>
     </div>

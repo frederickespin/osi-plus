@@ -83,7 +83,7 @@ const lessons: Record<GuideTopic, SetupLesson> = {
     steps: [
       <>En <strong>Espacios y ubicaciones</strong>, busca el almacén. Abre su <strong>lápiz</strong> si ya existe o pulsa <strong>Nuevo almacén</strong>. Escribe el nombre. Puedes asignar localidad, uso y encargado.</>,
       <>En <strong>Crear recorrido de ubicación</strong>, completa los identificadores físicos. Para el ejemplo, usa el anaquel <strong>AA</strong> y el nivel <strong>02</strong>. Deja en cero las divisiones que no existen.</>,
-      <>Revisa la vista previa y pulsa <strong>Agregar recorrido a la hoja</strong>. Cambia el nivel a <strong>03</strong> y pulsa de nuevo el mismo botón. La hoja reutiliza el anaquel AA.</>,
+      <>Comprueba en la vista previa que el recorrido termine en el anaquel <strong>AA</strong>, nivel <strong>02</strong>. Pulsa <strong>Agregar recorrido a la hoja</strong>. Cambia el nivel a <strong>03</strong> y observa ese tramo de la etiqueta. Vuelve a agregar el recorrido para preparar el segundo nivel dentro del mismo anaquel.</>,
       <>Revisa las filas en <strong>Estructura de ubicaciones</strong> y pulsa <strong>Guardar hoja</strong>. Despliega el árbol del almacén o busca la etiqueta para comprobar el resultado.</>,
     ],
     example: <ExampleFields rows={[

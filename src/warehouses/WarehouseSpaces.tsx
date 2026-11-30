@@ -9,7 +9,7 @@ import { isWarehouseConfigurationUiEnabled } from "./configurationMode";
 import { OPERATIONAL_STATUS_LABELS, type WarehouseLocationConfiguration } from "./configurationTypes";
 import { findConfiguredLocation, locationConfigurationOrDefault, pendingWarehouseRoute } from "./configurationUi";
 import type { LocationConfigurationEditorState } from "./LocationConfigurationEditor";
-import { canAddInside, LOCATION_KIND_LABELS, locationNamePath, spaceTreeRows, type SpaceTreeRow } from "./locationTree";
+import { canAddInside, LOCATION_KIND_LABELS, locationLineage, locationNamePath, spaceTreeRows, type SpaceTreeRow } from "./locationTree";
 import { clearPendingWarehouseDraft, getPendingWarehouseDraft, setPendingWarehouseDraft, type PendingWarehouseDraft } from "./pendingDraft";
 import { useWarehouseConfiguration } from "./useWarehouseConfiguration";
 import { ConfigurationPanel } from "./ConfigurationPanel";
@@ -263,6 +263,10 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
   useEffect(() => () => controllerRef.current?.abort(), []);
   const title = creatingWarehouse ? "Nuevo almacén" : creatingLocation ? "Nueva ubicación" : "Cambiar nombre";
   const availableParents = editor.warehouse?.locations.filter((location) => canAddInside(editor.warehouse!, location)) ?? [];
+  const selectedParent = creatingLocation ? editor.warehouse?.locations.find((location) => location.locationRef === parentRef) : undefined;
+  const ancestors = selectedParent && editor.warehouse ? locationLineage(editor.warehouse, selectedParent) : [];
+  const knownRoute = Boolean(selectedParent?.path && ancestors[0]?.parentLocationRef === null);
+  const locationType = LOCATION_KIND_LABELS[kind];
 
   async function submit() {
     if (pending.current || conflict) return;
@@ -299,13 +303,46 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
   }
 
   return <ConfigurationPanel open={open} title={title} description={creatingWarehouse ? "Registre el almacén principal y agregue después sus ubicaciones interiores." : creatingLocation ? "Se creará una ubicación dentro del lugar que seleccione." : "El código y la identidad del lugar se conservan."} saving={saving} uncertain={uncertain} conflict={conflict} error={error} canManage canSubmit={Boolean(name.trim()) && (!creatingLocation || Boolean(parentRef && kind))} saveLabel={creatingWarehouse ? "Guardar almacén" : creatingLocation ? "Guardar ubicación" : "Guardar nombre"} triggerRef={triggerRef} onClose={onClose} onRefresh={onRefresh} onSubmit={() => void submit()}>
-        <fieldset disabled={saving || uncertain || conflict} className="space-y-3">
+      <div className={creatingLocation ? "grid min-w-0 items-start gap-3 md:grid-cols-2" : undefined}>
+        {creatingLocation && (
+          <section aria-label="Vista previa de la ubicación" className="min-w-0 rounded bg-slate-50 px-3 py-2 text-xs md:col-start-2 md:row-start-1">
+            <h4 className="font-semibold text-slate-700">Recorrido de la ubicación</h4>
+            <div aria-live="polite">
+              {knownRoute ? (
+                <ol aria-label="Niveles del recorrido" className="mt-1 space-y-1">
+                  {ancestors.map((row, index) => (
+                    <li key={row.locationRef} className="border-l-2 border-slate-200 pl-2" style={{ marginLeft: Math.min(index, 5) * 9 }}>
+                      <span className="break-words font-medium text-slate-700 [overflow-wrap:anywhere]">{row.parentLocationRef === null ? editor.warehouse!.name : row.name}</span>
+                      <span className="ml-1 text-[11px] text-slate-500">{LOCATION_KIND_LABELS[row.kind] ?? "Otra ubicación"}</span>
+                      <code className="block break-all text-[10px] text-slate-500">{row.code}</code>
+                    </li>
+                  ))}
+                  <li className="border-l-2 border-emerald-500 pl-2" style={{ marginLeft: Math.min(ancestors.length, 5) * 9 }}>
+                    <strong className="break-words text-[#003366] [overflow-wrap:anywhere]">{name.trim() || locationType || "Nueva ubicación"}</strong>
+                    {name.trim() && locationType && <span className="ml-1 text-[11px] text-slate-600">{locationType}</span>}
+                    <span className="ml-1 rounded bg-emerald-100 px-1 text-[10px] font-medium text-emerald-800">Nueva</span>
+                  </li>
+                </ol>
+              ) : <p className="mt-1 text-slate-600">Ubicación superior pendiente de confirmar</p>}
+              <p className="mt-2 border-t border-slate-200 pt-2 font-semibold text-slate-700">Nomenclatura</p>
+              {knownRoute && selectedParent ? (
+                <>
+                  <code className="block break-all text-slate-600">{selectedParent.path}/<span className="font-semibold text-[#003366]">UBI-…</span></code>
+                  <span className="text-[11px] text-slate-500">El código de la nueva ubicación se completa al guardar.</span>
+                </>
+              ) : <p className="text-slate-600">Ruta de códigos pendiente de confirmar</p>}
+            </div>
+          </section>
+        )}
+        <fieldset disabled={saving || uncertain || conflict} className={`min-w-0 space-y-3 ${creatingLocation ? "md:col-start-1 md:row-start-1" : ""}`}>
           <label className="block text-xs font-medium text-slate-700">{creatingWarehouse || editor.kind === "warehouse-rename" ? "Nombre del almacén" : "Nombre de la ubicación"}<input autoFocus required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`${COMPACT_FORM_FIELD} mt-1 w-full`} placeholder={creatingWarehouse ? "Ej.: Almacén central" : creatingLocation ? "Ej.: Zona de embalaje" : undefined} /></label>
           {creatingLocation && <>
             <label className="block text-xs font-medium text-slate-700">Dentro de<select aria-label="Dentro de" required value={parentRef} onChange={(event) => setParentRef(event.target.value)} className={`${COMPACT_FORM_FIELD} mt-1 w-full`}>{uncertain && !availableParents.some((location) => location.locationRef === parentRef) && <option value={parentRef}>Ubicación del guardado anterior</option>}{availableParents.map((location) => <option key={location.locationRef} value={location.locationRef}>{locationNamePath(editor.warehouse!, location)} · {location.code}</option>)}</select></label>
             <div><div className="flex items-center gap-1"><label htmlFor="warehouse-location-kind" className="text-xs font-medium text-slate-700">Tipo de ubicación</label><AdministrationHelp title="Tipo de ubicación"><p>Elija la estructura física: una zona agrupa áreas; una estantería contiene niveles o posiciones.</p><p>Por ejemplo, si una estantería tiene dos posiciones, cree cada una cuando la registre. Elegir Estantería no genera niveles ni posiciones automáticamente.</p><p>Recepción, despacho y cuarentena identifican áreas de trabajo. El tipo no indica el propietario de los bienes ni el espacio disponible.</p></AdministrationHelp></div><select id="warehouse-location-kind" required value={kind} onChange={(event) => setKind(event.target.value)} className={`${COMPACT_FORM_FIELD} w-full`}><option value="">Seleccione el tipo</option>{Object.entries(LOCATION_KIND_LABELS).filter(([value]) => value !== "WAREHOUSE_ROOT").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
           </>}
         </fieldset>
-        {creating ? <p className="text-xs text-slate-500">Código automático al guardar.</p> : <p className="text-xs text-slate-500">Código: <span className="font-mono">{editor.kind === "warehouse-rename" ? editor.warehouse!.code : editor.location!.code}</span></p>}
+      </div>
+        {creatingWarehouse && <p className="text-xs text-slate-500">Código automático al guardar.</p>}
+        {!creating && <p className="text-xs text-slate-500">Código: <span className="font-mono">{editor.kind === "warehouse-rename" ? editor.warehouse!.code : editor.location!.code}</span></p>}
   </ConfigurationPanel>;
 }

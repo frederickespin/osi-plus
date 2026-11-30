@@ -28,6 +28,12 @@ test("one page creates a complete 32-row sheet with use, manager and compact dir
   await expect(page.getByTestId("warehouse-sheet-row")).toHaveCount(0);
   await page.getByRole("button", { name: "Agregar filas generadas", exact: true }).click();
   await expect(page.getByTestId("warehouse-sheet-row")).toHaveCount(32);
+  const lastName = page.getByLabel("Nombre, fila 32", { exact: true });
+  await lastName.scrollIntoViewIfNeeded();
+  await lastName.focus();
+  const preview = page.getByRole("region", { name: "Vista previa de la fila" });
+  await expect(preview).toContainText("Recorrido de la fila 32");
+  await expect(preview).toBeInViewport();
   await page.getByLabel("Uso, fila 1", { exact: true }).selectOption(USE_REF);
   await heading.scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -47,6 +53,33 @@ test("one page creates a complete 32-row sheet with use, manager and compact dir
   await expect(page.getByTestId("warehouse-space-row").filter({ hasText: "ALM-01-000-01-AA-1-0" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Editar Almacén de operaciones", exact: true })).toBeVisible();
   expect(fixture.unexpected).toEqual([]); expect(fixture.browserErrors).toEqual([]);
+});
+
+test("the current worksheet row previews its branch and provisional destination while editing", async ({ page }) => {
+  const fixture = await sheetSession(page, { sheets: [] });
+  await openNewSheet(page, "Almacén Santiago");
+  const preview = page.getByRole("region", { name: "Vista previa de la fila" });
+  const add = page.getByRole("button", { name: "Agregar fila", exact: true });
+  await add.click();
+  await page.getByLabel("Nombre, fila 1", { exact: true }).fill("Entrada");
+  await add.click();
+  await page.getByLabel("Nombre, fila 2", { exact: true }).fill("Salida");
+  await page.getByRole("button", { name: "Agregar ubicación dentro de fila 1", exact: true }).click();
+  await page.getByLabel("Tipo, fila 3", { exact: true }).selectOption("RACK");
+  await page.getByLabel("Nombre, fila 3", { exact: true }).fill("Estantería alta");
+  await expect(preview).toContainText("Recorrido de la fila 3");
+  await expect(preview).toContainText("Almacén Santiago › Entrada › Estantería alta");
+  await expect(preview.locator("code")).toHaveText("ALM-??-001-00-AA-0-0");
+  await page.getByLabel("Dentro de, fila 3", { exact: true }).selectOption({ label: "Salida · Nueva 2" });
+  await expect(preview).toContainText("Almacén Santiago › Salida › Estantería alta");
+  await expect(preview.locator("code")).toHaveText("ALM-??-002-00-AA-0-0");
+  await page.getByLabel("Tipo, fila 3", { exact: true }).selectOption("LEVEL");
+  await expect(preview).toContainText("Revise el tipo y la ubicación superior");
+  await expect(preview.locator("code")).toHaveCount(0);
+  await page.getByLabel("Nombre, fila 1", { exact: true }).focus();
+  await expect(preview).toContainText("Recorrido de la fila 1");
+  expect(fixture.commands).toHaveLength(0);
+  expect(fixture.browserErrors).toEqual([]);
 });
 
 test("omitted structural levels are zero label segments and never physical rows", async ({ page }) => {
@@ -73,6 +106,8 @@ test("editing one existing row sends a sparse versioned update and preserves can
   await page.getByRole("button", { name: "Editar Zona sintética", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Editar almacén", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0); await expect(page.getByLabel("Nombre, fila 1", { exact: true })).toBeFocused();
+  const preview = page.getByRole("region", { name: "Vista previa de la fila" });
+  await expect(preview.locator("code")).toHaveText(SHEET.locations.find((location) => location.locationRef === ZONE_REF)!.code);
   await expect(page.getByLabel(/^Tipo, fila/)).toHaveCount(0); await expect(page.getByLabel(/^Dentro de, fila/)).toHaveCount(0); await expect(page.getByRole("button", { name: /^Quitar fila/ })).toHaveCount(0);
   await page.getByLabel("Nombre, fila 1", { exact: true }).fill("Zona de preparación");
   await page.getByLabel("Uso, fila 1", { exact: true }).selectOption(USE_REF);

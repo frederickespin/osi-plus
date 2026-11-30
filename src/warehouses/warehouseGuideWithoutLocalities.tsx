@@ -8,7 +8,7 @@ const basicLocations: SetupLesson = {
   steps: [
     <>Abre <strong>Almacenes → Espacios y ubicaciones</strong>. Busca el almacén y pulsa el <strong>+</strong> de su fila.</>,
     <>En <strong>Nueva ubicación</strong>, escribe <strong>Zona de guardamuebles</strong> en <strong>Nombre de la ubicación</strong>. Comprueba que <strong>Dentro de</strong> muestre el almacén, elige <strong>Zona</strong> en <strong>Tipo de ubicación</strong> y pulsa <strong>Guardar ubicación</strong>.</>,
-    <>Para registrar un anaquel en esa zona, pulsa el <strong>+</strong> de <strong>Zona de guardamuebles</strong>. Escribe <strong>Anaquel de la entrada</strong>, elige <strong>Estantería</strong> y pulsa <strong>Guardar ubicación</strong>.</>,
+    <>Para registrar un anaquel, pulsa el <strong>+</strong> de <strong>Zona de guardamuebles</strong>. Escribe <strong>Anaquel de la entrada</strong> y elige <strong>Estantería</strong>. Antes de pulsar <strong>Guardar ubicación</strong>, comprueba en la vista previa que el anaquel aparezca dentro de esa zona.</>,
     <>Despliega la zona en el listado. Para agregar un nivel al anaquel, usa el <strong>+</strong> de la estantería, escribe el nombre del nivel, elige <strong>Nivel</strong> y guarda.</>,
   ],
   example: <ExampleFields rows={[["Dentro de", "Zona de guardamuebles"], ["Nombre de la ubicación", "Anaquel de la entrada"], ["Tipo de ubicación", "Estantería"]]} />,

@@ -113,11 +113,32 @@ test("ubicación explícita bajo un padre, búsqueda con antecesores y árbol pl
   await page.goto("/warehouses/spaces");
   await page.getByRole("button", { name: "Agregar ubicación en Embalaje", exact: true }).click();
   const panel = page.getByRole("region", { name: "Nueva ubicación", exact: true });
+  const preview = panel.getByRole("region", { name: "Vista previa de la ubicación" });
+  const levels = preview.getByRole("list", { name: "Niveles del recorrido" }).getByRole("listitem");
+  await expect(levels).toHaveCount(3);
+  await expect(levels.nth(0)).toContainText("Almacén central");
+  await expect(levels.nth(1)).toContainText("Embalaje");
+  await expect(levels.nth(2)).toContainText("Nueva ubicación");
+  await expect(preview.getByText("CENTRAL/ZONA-01/UBI-…", { exact: true })).toBeVisible();
+  await panel.getByLabel("Dentro de", { exact: true }).selectOption(ROOT);
+  await expect(levels).toHaveCount(2);
+  await expect(preview.getByText("CENTRAL/UBI-…", { exact: true })).toBeVisible();
+  await panel.getByLabel("Tipo de ubicación", { exact: true }).selectOption("AISLE");
+  await expect(levels.last()).toContainText("Pasillo");
   await panel.getByLabel("Nombre de la ubicación", { exact: true }).fill("Estante lateral");
+  await panel.getByLabel("Dentro de", { exact: true }).selectOption(ZONE);
   await expect(panel.getByLabel("Dentro de", { exact: true })).toHaveValue(ZONE);
   await panel.getByLabel("Tipo de ubicación", { exact: true }).selectOption("RACK");
+  await expect(levels.last()).toContainText("Estante lateral");
+  await expect(levels.last()).toContainText("Estantería");
+  await expect(levels.last().getByText("Nueva", { exact: true })).toBeVisible();
+  await expect(preview.getByText("CENTRAL/ZONA-01/UBI-…", { exact: true })).toBeVisible();
+  await expect(preview).not.toContainText("UBI-A1B2C3D4E5F60002");
+  expect(api.writes).toHaveLength(0);
+  await panel.screenshot({ path: `/tmp/osi-warehouse-location-preview-${info.project.name}.png` });
   await panel.getByRole("button", { name: "Guardar ubicación" }).click();
   await expect(panel).toHaveCount(0);
+  await expect(page.getByText("Guardado: Estante lateral · UBI-A1B2C3D4E5F60002", { exact: true })).toBeVisible();
   await expect(page.getByTestId("warehouse-space-row")).toHaveCount(4);
   expect(api.writes[0].body).toMatchObject({ warehouseRef: WAREHOUSE, parentLocationRef: ZONE, kind: "RACK", name: "Estante lateral" });
   await page.getByRole("button", { name: "Contraer Embalaje", exact: true }).click();
@@ -130,6 +151,26 @@ test("ubicación explícita bajo un padre, búsqueda con antecesores y árbol pl
   await page.getByRole("button", { name: "Expandir Embalaje", exact: true }).click();
   await page.screenshot({ path: `/tmp/osi-warehouses-20a-tree-${info.project.name}.png`, fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+});
+
+test("al recuperar un alta, la nomenclatura espera la consulta del padre real", async ({ page }) => {
+  await session(page, EDIT);
+  const api = await warehouseApi(page, [fixture()], { dropFirstWrite: true });
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: "Agregar ubicación en Embalaje", exact: true }).click();
+  await page.getByLabel("Nombre de la ubicación", { exact: true }).fill("Banco");
+  await page.getByLabel("Tipo de ubicación", { exact: true }).selectOption("OTHER");
+  await page.getByRole("button", { name: "Guardar ubicación" }).click();
+  await expect(page.getByRole("alert")).toContainText("No se pudo confirmar el guardado");
+  await page.route("**/api/materials/warehouses", (route) => route.abort("connectionreset"));
+  await page.reload();
+  const preview = page.getByRole("region", { name: "Vista previa de la ubicación" });
+  await expect(preview.getByText("Ruta de códigos pendiente de confirmar")).toBeVisible();
+  await expect(preview.locator("code")).toHaveCount(0);
+  await page.unroute("**/api/materials/warehouses");
+  await page.getByRole("button", { name: "Reintentar consulta" }).click();
+  await expect(preview.getByText("CENTRAL/ZONA-01/UBI-…", { exact: true })).toBeVisible();
+  expect(api.writes).toHaveLength(1);
 });
 
 test("editar nombres conserva códigos y referencias y envía la versión visible", async ({ page }) => {

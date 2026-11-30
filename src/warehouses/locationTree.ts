@@ -6,16 +6,21 @@ export const LOCATION_KIND_LABELS: Readonly<Record<string, string>> = Object.fre
   QUARANTINE: "Cuarentena", OTHER: "Otra ubicación",
 });
 
-export function locationNamePath(warehouse: WarehouseRow, location: WarehouseLocationRow) {
+export function locationLineage(warehouse: WarehouseRow, location: WarehouseLocationRow) {
   const byRef = new Map(warehouse.locations.map((row) => [row.locationRef, row]));
-  const parts: string[] = [];
+  const lineage: WarehouseLocationRow[] = [];
   const seen = new Set<string>();
   let current: WarehouseLocationRow | undefined = location;
   while (current && !seen.has(current.locationRef)) {
     seen.add(current.locationRef);
-    if (current.parentLocationRef !== null) parts.unshift(current.name);
+    lineage.unshift(current);
     current = current.parentLocationRef ? byRef.get(current.parentLocationRef) : undefined;
   }
+  return lineage;
+}
+
+export function locationNamePath(warehouse: WarehouseRow, location: WarehouseLocationRow) {
+  const parts = locationLineage(warehouse, location).filter((row) => row.parentLocationRef !== null).map((row) => row.name);
   return [warehouse.name, ...parts].join(" › ");
 }
 

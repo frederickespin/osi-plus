@@ -31,8 +31,12 @@ test("reference route is inline, compact and responsive, then saves exactly zone
   await aisle.press("ArrowUp"); await aisle.press("ArrowDown"); await expect(aisle).toHaveValue("12");
   await aisle.fill("00"); await referenceRoute(page);
   const preview = page.getByTestId("warehouse-route-preview");
-  await expect(preview).toContainText("2 nuevas · 1 existentes · 0 ya en la hoja");
+  await expect(preview).toContainText("2 nuevas · 1 existente · 0 ya en la hoja");
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("ALM-01-TRD-00-AA-0-0");
+  const parts = preview.getByLabel("Partes de la nomenclatura");
+  await expect(parts.locator("[data-segment=warehouse] dd")).toHaveText("ALM-01");
+  await expect(parts.locator("[data-segment=locality]")).toHaveCount(0);
+  await expect(parts.locator("[data-segment=LEVEL] dd")).toContainText("0");
   await expect(page.getByTestId("warehouse-route-step")).toHaveCount(3);
   await expect(page.getByTestId("warehouse-sheet-row")).toHaveCount(0); expect(fixture.commands).toHaveLength(0);
   await noPageOverflow(page);
@@ -46,7 +50,7 @@ test("reference route is inline, compact and responsive, then saves exactly zone
   await page.getByTestId("warehouse-route-builder").evaluate((element) => element.scrollIntoView({ block: "center" }));
   await page.screenshot({ path: `/tmp/osi-warehouse-20d-routes-builder-viewport-${testInfo.project.name}.png`, animations: "disabled" });
   await addRoute(page).click(); await expect(page.getByTestId("warehouse-sheet-row")).toHaveCount(2);
-  await expect(preview).toContainText("0 nuevas · 1 existentes · 2 ya en la hoja");
+  await expect(preview).toContainText("0 nuevas · 1 existente · 2 ya en la hoja");
   await page.getByRole("button", { name: "Ver fila en la hoja", exact: true }).click();
   await expect(page.getByLabel("Nombre, fila 2", { exact: true })).toBeFocused();
   await page.getByLabel("Uso, fila 1", { exact: true }).selectOption(USE_REF);
@@ -69,6 +73,8 @@ test("a fully existing route opens its destination row without posting or changi
   await expect(page.getByLabel("Uso, fila 2", { exact: true })).toHaveValue(USE_REF); await expect(save(page)).toBeDisabled();
   await page.getByLabel("Nombre de zona", { exact: true }).fill("Nombre incompatible");
   await expect(page.getByText(/Ya existe como «Zona TRD»/)).toBeVisible(); await expect(addRoute(page)).toBeDisabled();
+  await expect(page.getByTestId("warehouse-route-label")).toHaveText("Revise el campo de zona");
+  await expect(page.getByLabel("Partes de la nomenclatura")).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0); expect(fixture.getSheets()[0]).toEqual(POPULATED_SHEET); expect(fixture.unexpected).toEqual([]);
 });
 
@@ -76,11 +82,11 @@ test("mixed branches reuse the staged zone but keep direct rack AA separate from
   const fixture = await sheetSession(page); await openExisting(page); await referenceRoute(page); await addRoute(page).click();
   await identifier(page, "pasillo").fill("1"); await identifier(page, "nivel").fill("2"); await identifier(page, "posición").fill("4"); await identifier(page, "posición").blur();
   await expect(identifier(page, "pasillo")).toHaveValue("01");
-  await expect(page.getByTestId("warehouse-route-preview")).toContainText("4 nuevas · 1 existentes · 1 ya en la hoja");
+  await expect(page.getByTestId("warehouse-route-preview")).toContainText("4 nuevas · 1 existente · 1 ya en la hoja");
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("ALM-01-TRD-01-AA-2-4");
   await addRoute(page).click(); await expect(page.getByTestId("warehouse-sheet-row")).toHaveCount(6);
   await identifier(page, "pasillo").fill("0"); await identifier(page, "nivel").fill("0"); await identifier(page, "posición").fill("0"); await identifier(page, "posición").blur();
-  await expect(page.getByTestId("warehouse-route-preview")).toContainText("0 nuevas · 1 existentes · 2 ya en la hoja");
+  await expect(page.getByTestId("warehouse-route-preview")).toContainText("0 nuevas · 1 existente · 2 ya en la hoja");
   await page.getByRole("button", { name: "Ver fila en la hoja", exact: true }).click(); await expect(page.getByLabel("Nombre, fila 2", { exact: true })).toBeFocused();
   expect(fixture.commands).toHaveLength(0); await save(page).click(); await expect(page.getByText(/^Guardado: Almacén 1/)).toBeVisible();
   expect(fixture.commands[0].rows as unknown[]).toHaveLength(6);
@@ -129,6 +135,7 @@ test("an unadded route survives reload and a visit to Configuration without enab
 test("unknown warehouse prefix stays ALM-?? until its explicit route is saved", async ({ page }) => {
   const fixture = await sheetSession(page, { sheets: [] }); await openNewSheet(page, "Almacén con recorrido"); await referenceRoute(page);
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("ALM-??-TRD-00-AA-0-0");
+  await expect(page.getByLabel("Partes de la nomenclatura").locator("[data-segment=warehouse] dd")).toHaveText("ALM-??");
   await save(page).click(); await expect(page.getByRole("alert")).toContainText("Agregue el recorrido a la hoja"); expect(fixture.commands).toHaveLength(0);
   await addRoute(page).click(); await expect(page.getByTestId("warehouse-sheet-row").last()).toContainText("ALM-??-TRD-00-AA-0-0");
   await save(page).click(); await expect(page.getByText(/^Guardado: Almacén con recorrido/)).toBeVisible();

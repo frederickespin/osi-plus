@@ -50,6 +50,36 @@ test("container bank format uses S1 ALM4 and level02 while the saved identifier 
   await expect(identifier(page, "nivel")).toHaveAttribute("maxlength", "2"); await expect(identifier(page, "nivel")).toHaveValue("00");
   await identifier(page, "estantería").fill("AA"); await identifier(page, "nivel").fill("02"); await identifier(page, "nivel").blur();
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM4-000-00-AA-02-0"); await noOverflow(page);
+  const preview = page.getByTestId("warehouse-route-preview");
+  const parts = preview.getByLabel("Partes de la nomenclatura");
+  await expect(parts.locator("dt")).toHaveText(["Localidad", "Almacén", "Zona", "Pasillo", "Estantería", "Nivel", "Posición"]);
+  await expect(parts.locator("[data-segment=locality] dd")).toHaveText("S1");
+  await expect(parts.locator("[data-segment=warehouse] dd")).toHaveText("ALM4");
+  await expect(parts.locator("[data-segment=ZONE]")).toHaveAttribute("data-omitted", "true");
+  await identifier(page, "pasillo").focus();
+  await expect(parts.locator("[data-segment=AISLE]")).toHaveAttribute("data-active", "true");
+  await expect(parts.locator("[data-segment=AISLE] dd")).toContainText("00");
+  await page.getByLabel("Nombre de nivel", { exact: true }).fill("Plataforma superior");
+  await expect(preview.getByLabel("Niveles del recorrido").getByTestId("warehouse-route-step").last()).toContainText("Plataforma superior");
+  await expect(parts.locator("[data-segment=LEVEL]")).toHaveAttribute("data-active", "true");
+  await expect(parts.locator("[data-segment=LEVEL] dd")).toHaveText("02");
+  if (testInfo.project.name === "chromium-mobile") {
+    const firstField = await identifier(page, "zona").boundingBox();
+    const summary = await preview.boundingBox();
+    expect(summary!.y + summary!.height).toBeLessThanOrEqual(firstField!.y);
+    const nearField = page.getByLabel("Nombre de nivel", { exact: true }).locator("..");
+    await expect(nearField).toContainText("Almacén 4 › Estantería AA › Plataforma superior");
+    await expect(nearField.locator("code")).toHaveText("S1-ALM4-000-00-AA-02-0");
+  }
+  if (testInfo.project.name === "chromium-desktop") {
+    const viewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.getByTestId("warehouse-route-builder").evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const path = testInfo.outputPath("vista-previa-nomenclatura.png");
+    await page.getByTestId("warehouse-route-builder").screenshot({ path, animations: "disabled" });
+    await testInfo.attach("Rama de Almacén 4 y nomenclatura del nivel 02", { path, contentType: "image/png" });
+    await page.setViewportSize(viewport);
+  }
   await page.screenshot({ path: `/tmp/osi-warehouse-20e-bank-${testInfo.project.name}.png`, fullPage: true, animations: "disabled" });
   await add(page).click(); await expect(page.getByTestId("warehouse-sheet-row").last()).toContainText("S1-ALM4-000-00-AA-02-0"); await save(page).click();
   await expect(page.getByTestId("warehouse-sheet")).toHaveCount(0);

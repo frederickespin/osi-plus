@@ -104,6 +104,30 @@ export function sheetParentKinds(parentKey: string, rows: readonly SheetDraftRow
   return ancestors ? [...ancestors, row.kind] : null;
 }
 
+/** A type or parent change must keep the whole draft branch valid. */
+export function sheetPlacementRules(rows: readonly SheetDraftRow[], sheet?: WarehouseSheet) {
+  const children = new Map<string, SheetDraftRow[]>();
+  for (const row of rows) {
+    if (row.existing) continue;
+    const siblings = children.get(row.parentKey);
+    if (siblings) siblings.push(row);
+    else children.set(row.parentKey, [row]);
+  }
+  const parentKinds = new Map<string, readonly string[] | null>();
+  function fits(row: SheetDraftRow, kind: string, ancestors: readonly string[]): boolean {
+    if (!canPlaceWarehouseAddressKind(kind, ancestors)) return false;
+    const nested = children.get(newParentKey(row.rowId));
+    if (!nested) return true;
+    const path = [...ancestors, kind];
+    return nested.every((child) => fits(child, child.kind, path));
+  }
+  return (row: SheetDraftRow, kind: string, parentKey: string) => {
+    if (!parentKinds.has(parentKey)) parentKinds.set(parentKey, sheetParentKinds(parentKey, rows, sheet));
+    const ancestors = parentKinds.get(parentKey);
+    return Boolean(ancestors && fits(row, kind, ancestors));
+  };
+}
+
 export function warehouseSheetChange(draft: SheetDraft, sheet?: WarehouseSheet, recovery?: WarehouseSheetChange): WarehouseSheetChange {
   const rows: WarehouseSheetRowChange[] = [];
   for (const row of draft.rows) {

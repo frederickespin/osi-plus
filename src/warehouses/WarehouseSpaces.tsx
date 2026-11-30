@@ -9,7 +9,7 @@ import { isWarehouseConfigurationUiEnabled } from "./configurationMode";
 import { OPERATIONAL_STATUS_LABELS, type WarehouseLocationConfiguration } from "./configurationTypes";
 import { findConfiguredLocation, locationConfigurationOrDefault, pendingWarehouseRoute } from "./configurationUi";
 import type { LocationConfigurationEditorState } from "./LocationConfigurationEditor";
-import { canAddInside, LOCATION_KIND_LABELS, locationLineage, locationNamePath, spaceTreeRows, type SpaceTreeRow } from "./locationTree";
+import { availableLocationKinds, LOCATION_KIND_LABELS, locationLineage, locationNamePath, spaceTreeRows, type SpaceTreeRow } from "./locationTree";
 import { clearPendingWarehouseDraft, getPendingWarehouseDraft, setPendingWarehouseDraft, type PendingWarehouseDraft } from "./pendingDraft";
 import { useWarehouseConfiguration } from "./useWarehouseConfiguration";
 import { ConfigurationPanel } from "./ConfigurationPanel";
@@ -17,7 +17,7 @@ import { isWarehouseSheetUiEnabled } from "./sheetMode";
 import type { WarehouseSheet, WarehouseSheetChange } from "./sheetTypes";
 import { clearWorkingWarehouseSheet, getWorkingWarehouseSheet } from "./workingSheet";
 import { SHEET_KINDS, sheetParentKinds, existingParentKey } from "./sheetDraft";
-import { canPlaceWarehouseAddressKind } from "../../shared/warehouseSheetAddress.js";
+import { canPlaceWarehouseAddressKind, WAREHOUSE_ADDRESS_KINDS } from "../../shared/warehouseSheetAddress.js";
 import { formatWarehouseDisplayAddress } from "../../shared/warehouseLocalityAddress.js";
 import { isWarehouseLocalitiesUiEnabled } from "./localitiesMode";
 
@@ -223,7 +223,7 @@ function SpacesContent({ authorization, canManage, membershipRef, onNavigate, on
                 <td className="px-3 py-1.5">{configurationEnabled ? configuration ? <div className="space-y-1 whitespace-nowrap"><span className={`inline-flex rounded px-2 py-0.5 ${configuration.effective.operationalStatus === "ACTIVE" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{OPERATIONAL_STATUS_LABELS[configuration.effective.operationalStatus]}</span><p className={`text-[11px] ${configuration.effective.canDispatch ? "text-slate-500" : "text-amber-900"}`}>{configuration.effective.canDispatch ? "Despachos permitidos" : "Despachos bloqueados"}{configuration.effective.inherited ? " · Heredado" : ""}</p>{!active && <p className="text-[11px] text-slate-500">Registro inactivo</p>}</div> : <span className="text-slate-400">{configurationResult.loading ? "Consultando…" : "Sin confirmar"}</span> : <span className={`inline-flex rounded px-2 py-0.5 ${active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{active ? "Activo" : "Inactivo"}</span>}</td>
                 <td className="px-2 py-1.5"><div className="flex justify-center gap-1">{canManage ? <>
                   <AdministrationIconAction label={sheetEnabled ? `Editar ${name}` : `Cambiar nombre de ${name}`} disabled={pendingWrite || Boolean(workingDraft)} onClick={() => sheetEnabled ? openSheet(row.warehouse, { initialFocusRef: row.isWarehouse ? undefined : row.location?.locationRef }) : openEditor({ kind: row.isWarehouse ? "warehouse-rename" : "location-rename", warehouse: row.warehouse, location: row.location ?? undefined })}><Pencil aria-hidden="true" className="h-3.5 w-3.5" /></AdministrationIconAction>
-                  <AdministrationIconAction label={`Agregar ubicación en ${name}`} disabled={pendingWrite || Boolean(workingDraft) || !canAddSheetChild || !row.location || !canAddInside(row.warehouse, row.location)} onClick={() => addLocation(row)}><Plus aria-hidden="true" className="h-4 w-4" /></AdministrationIconAction>
+                  <AdministrationIconAction label={`Agregar ubicación en ${name}`} disabled={pendingWrite || Boolean(workingDraft) || !canAddSheetChild || !row.location || availableLocationKinds(row.warehouse, row.location).length === 0} onClick={() => addLocation(row)}><Plus aria-hidden="true" className="h-4 w-4" /></AdministrationIconAction>
                 </> : !configurationEnabled && <span className="text-slate-400">—</span>}{configurationEnabled && <>
                   <AdministrationIconAction label={`${canManage ? "Configurar" : "Ver configuración de"} ${name}`} disabled={pendingWrite || !configuration} onClick={() => openConfigurationEditor(row, "details")}><Settings className="h-3.5 w-3.5" aria-hidden="true" /></AdministrationIconAction>
                   <AdministrationIconAction label={`Controles operativos de ${name}`} disabled={pendingWrite || !configuration} onClick={() => openConfigurationEditor(row, "controls")}><ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /></AdministrationIconAction>
@@ -252,9 +252,10 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
   const recovered = editor.recovery?.change;
   const [name, setName] = useState(recovered?.name ?? (creating ? "" : editor.kind === "warehouse-rename" ? editor.warehouse!.name : editor.location!.name));
   const [parentRef, setParentRef] = useState(recovered?.operation === "WAREHOUSE_LOCATION_CREATE" ? recovered.parentLocationRef : editor.location?.locationRef ?? "");
-  const [kind, setKind] = useState(recovered?.operation === "WAREHOUSE_LOCATION_CREATE" ? recovered.kind : "");
+  const [chosenKind, setChosenKind] = useState(recovered?.operation === "WAREHOUSE_LOCATION_CREATE" ? recovered.kind : "");
   const [saving, setSaving] = useState(false);
-  const [uncertain, setUncertain] = useState(Boolean(recovered));
+  const [unconfirmedChange, setUnconfirmedChange] = useState(recovered);
+  const uncertain = Boolean(unconfirmedChange);
   const [error, setError] = useState<string | null>(recovered ? "Hay un guardado anterior sin confirmar. Reintente para comprobar el mismo registro." : null);
   const [conflict, setConflict] = useState(false);
   const pending = useRef(false);
@@ -262,17 +263,27 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => () => controllerRef.current?.abort(), []);
   const title = creatingWarehouse ? "Nuevo almacén" : creatingLocation ? "Nueva ubicación" : "Cambiar nombre";
-  const availableParents = editor.warehouse?.locations.filter((location) => canAddInside(editor.warehouse!, location)) ?? [];
+  const availableParents = useMemo(() => {
+    const warehouse = editor.warehouse;
+    if (!creatingLocation || !warehouse) return [];
+    return warehouse.locations.map((location) => ({ location, kinds: availableLocationKinds(warehouse, location) })).filter(({ kinds }) => kinds.length > 0);
+  }, [creatingLocation, editor.warehouse]);
   const selectedParent = creatingLocation ? editor.warehouse?.locations.find((location) => location.locationRef === parentRef) : undefined;
   const ancestors = selectedParent && editor.warehouse ? locationLineage(editor.warehouse, selectedParent) : [];
   const knownRoute = Boolean(selectedParent?.path && ancestors[0]?.parentLocationRef === null);
+  const availableKinds = availableParents.find(({ location }) => location.locationRef === parentRef)?.kinds ?? [];
+  const parentRank = WAREHOUSE_ADDRESS_KINDS.findIndex((value) => value === selectedParent?.kind);
+  const nextKind = WAREHOUSE_ADDRESS_KINDS.slice(parentRank + 1).find((value) => availableKinds.includes(value)) ?? availableKinds[0] ?? "";
+  const kind = unconfirmedChange?.operation === "WAREHOUSE_LOCATION_CREATE" ? unconfirmedChange.kind : availableKinds.includes(chosenKind) ? chosenKind : nextKind;
   const locationType = LOCATION_KIND_LABELS[kind];
+  const validLocation = availableKinds.includes(kind);
 
   async function submit() {
     if (pending.current || conflict) return;
     const cleanName = name.trim();
     if (!cleanName) { setError("Escriba el nombre del almacén o la ubicación."); return; }
-    const change: WarehouseSpatialChange = uncertain && recovered ? recovered : (creatingWarehouse ? { operation: "WAREHOUSE_CREATE", name: cleanName }
+    if (creatingLocation && !uncertain && !validLocation) { setError("Seleccione un lugar y un tipo disponible en su recorrido."); return; }
+    const change: WarehouseSpatialChange = unconfirmedChange ?? (creatingWarehouse ? { operation: "WAREHOUSE_CREATE", name: cleanName }
       : creatingLocation ? { operation: "WAREHOUSE_LOCATION_CREATE", warehouseRef: editor.warehouse!.warehouseRef, parentLocationRef: parentRef, kind, name: cleanName }
       : editor.kind === "warehouse-rename" ? { operation: "WAREHOUSE_UPDATE", warehouseRef: editor.warehouse!.warehouseRef, expectedVersion: editor.warehouse!.version, name: cleanName }
       : { operation: "WAREHOUSE_LOCATION_UPDATE", locationRef: editor.location!.locationRef, expectedVersion: editor.location!.version, name: cleanName });
@@ -284,14 +295,14 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
     try {
       const saved = await api.save(change, attempt.current.requestId, controller.signal);
       if (controller.signal.aborted) return;
-      setUncertain(false); onPendingChange(false); onResolved(); onSaved(saved);
+      setUnconfirmedChange(undefined); onPendingChange(false); onResolved(); onSaved(saved);
     } catch (cause) {
       if (controller.signal.aborted) return;
       const unknownResult = !(cause instanceof WarehouseApiError) || cause.status >= 500;
       // A later permission/session/gate rejection occurs before receipt lookup;
       // it cannot resolve an earlier request whose response was lost.
       const unresolved = unknownResult || uncertain && !isWarehouseRejectionConfirmed(cause);
-      setUncertain(unresolved); onPendingChange(unresolved);
+      setUnconfirmedChange(unresolved ? change : undefined); onPendingChange(unresolved);
       if (!unresolved) onResolved();
       if (cause instanceof WarehouseApiError && cause.status === 401) { onUnauthorized(); return; }
       setConflict(!unresolved && cause instanceof WarehouseApiError && ["MATERIALS_VERSION_CONFLICT", "MATERIALS_IDEMPOTENCY_CONFLICT", "MATERIALS_RESOURCE_NOT_FOUND"].includes(cause.code));
@@ -302,7 +313,7 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
     }
   }
 
-  return <ConfigurationPanel open={open} title={title} description={creatingWarehouse ? "Registre el almacén principal y agregue después sus ubicaciones interiores." : creatingLocation ? "Se creará una ubicación dentro del lugar que seleccione." : "El código y la identidad del lugar se conservan."} saving={saving} uncertain={uncertain} conflict={conflict} error={error} canManage canSubmit={Boolean(name.trim()) && (!creatingLocation || Boolean(parentRef && kind))} saveLabel={creatingWarehouse ? "Guardar almacén" : creatingLocation ? "Guardar ubicación" : "Guardar nombre"} triggerRef={triggerRef} onClose={onClose} onRefresh={onRefresh} onSubmit={() => void submit()}>
+  return <ConfigurationPanel open={open} title={title} description={creatingWarehouse ? "Registre el almacén principal y agregue después sus ubicaciones interiores." : creatingLocation ? "Se creará una ubicación dentro del lugar que seleccione." : "El código y la identidad del lugar se conservan."} saving={saving} uncertain={uncertain} conflict={conflict} error={error} canManage canSubmit={uncertain || Boolean(name.trim()) && (!creatingLocation || validLocation)} saveLabel={creatingWarehouse ? "Guardar almacén" : creatingLocation ? "Guardar ubicación" : "Guardar nombre"} triggerRef={triggerRef} onClose={onClose} onRefresh={onRefresh} onSubmit={() => void submit()}>
       <div className={creatingLocation ? "grid min-w-0 items-start gap-3 md:grid-cols-2" : undefined}>
         {creatingLocation && (
           <section aria-label="Vista previa de la ubicación" className="min-w-0 rounded bg-slate-50 px-3 py-2 text-xs md:col-start-2 md:row-start-1">
@@ -335,10 +346,25 @@ function WarehouseEditor({ editor, open, api, triggerRef, onClose, onPendingChan
           </section>
         )}
         <fieldset disabled={saving || uncertain || conflict} className={`min-w-0 space-y-3 ${creatingLocation ? "md:col-start-1 md:row-start-1" : ""}`}>
-          <label className="block text-xs font-medium text-slate-700">{creatingWarehouse || editor.kind === "warehouse-rename" ? "Nombre del almacén" : "Nombre de la ubicación"}<input autoFocus required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`${COMPACT_FORM_FIELD} mt-1 w-full`} placeholder={creatingWarehouse ? "Ej.: Almacén central" : creatingLocation ? "Ej.: Zona de embalaje" : undefined} /></label>
+          <label className="block text-xs font-medium text-slate-700">{creatingWarehouse || editor.kind === "warehouse-rename" ? "Nombre del almacén" : "Nombre de la ubicación"}<input autoFocus required maxLength={160} value={name} onChange={(event) => setName(event.target.value)} className={`${COMPACT_FORM_FIELD} mt-1 w-full`} placeholder={creatingWarehouse ? "Ej.: Almacén central" : creatingLocation && locationType ? `Ej.: ${locationType} 01` : undefined} /></label>
           {creatingLocation && <>
-            <label className="block text-xs font-medium text-slate-700">Dentro de<select aria-label="Dentro de" required value={parentRef} onChange={(event) => setParentRef(event.target.value)} className={`${COMPACT_FORM_FIELD} mt-1 w-full`}>{uncertain && !availableParents.some((location) => location.locationRef === parentRef) && <option value={parentRef}>Ubicación del guardado anterior</option>}{availableParents.map((location) => <option key={location.locationRef} value={location.locationRef}>{locationNamePath(editor.warehouse!, location)} · {location.code}</option>)}</select></label>
-            <div><div className="flex items-center gap-1"><label htmlFor="warehouse-location-kind" className="text-xs font-medium text-slate-700">Tipo de ubicación</label><AdministrationHelp title="Tipo de ubicación"><p>Elija la estructura física: una zona agrupa áreas; una estantería contiene niveles o posiciones.</p><p>Por ejemplo, si una estantería tiene dos posiciones, cree cada una cuando la registre. Elegir Estantería no genera niveles ni posiciones automáticamente.</p><p>Recepción, despacho y cuarentena identifican áreas de trabajo. El tipo no indica el propietario de los bienes ni el espacio disponible.</p></AdministrationHelp></div><select id="warehouse-location-kind" required value={kind} onChange={(event) => setKind(event.target.value)} className={`${COMPACT_FORM_FIELD} w-full`}><option value="">Seleccione el tipo</option>{Object.entries(LOCATION_KIND_LABELS).filter(([value]) => value !== "WAREHOUSE_ROOT").map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
+            <label className="block text-xs font-medium text-slate-700">Dentro de<select aria-label="Dentro de" required value={parentRef} onChange={(event) => {
+              const nextRef = event.target.value;
+              const keepKind = availableParents.find(({ location }) => location.locationRef === nextRef)?.kinds.includes(kind);
+              setChosenKind(keepKind ? kind : "");
+              setParentRef(nextRef);
+              setError(null);
+            }} className={`${COMPACT_FORM_FIELD} mt-1 w-full`}>{!availableParents.some(({ location }) => location.locationRef === parentRef) && <option disabled value={parentRef}>{uncertain ? "Ubicación del guardado anterior" : "Seleccione otra ubicación"}</option>}{availableParents.map(({ location }) => <option key={location.locationRef} value={location.locationRef}>{locationNamePath(editor.warehouse!, location)} · {location.code}</option>)}</select></label>
+            <div>
+              <div className="flex items-center gap-1"><label htmlFor="warehouse-location-kind" className="text-xs font-medium text-slate-700">Tipo de ubicación</label>
+                <AdministrationHelp title="Tipo de ubicación"><p>Cada tipo se utiliza una vez en el recorrido. Si desea registrar dos zonas del mismo almacén, agregue ambas desde la fila del almacén.</p><p>Dentro de una zona puede crear varios pasillos o estanterías. Recepción, despacho y cuarentena identifican áreas de trabajo.</p></AdministrationHelp>
+              </div>
+              <select id="warehouse-location-kind" required value={kind} onChange={(event) => { setChosenKind(event.target.value); setError(null); }} className={`${COMPACT_FORM_FIELD} w-full`}>
+                {uncertain && !validLocation && <option value={kind}>{locationType ?? "Tipo del guardado anterior"}</option>}
+                {!uncertain && availableKinds.length === 0 && <option value="">Sin tipos disponibles</option>}
+                {availableKinds.map((value) => <option key={value} value={value}>{LOCATION_KIND_LABELS[value]}</option>)}
+              </select>
+            </div>
           </>}
         </fieldset>
       </div>

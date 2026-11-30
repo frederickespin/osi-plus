@@ -12,7 +12,7 @@ const basicLocations: SetupLesson = {
     <>Despliega la zona en el listado. Para agregar un nivel al anaquel, usa el <strong>+</strong> de la estantería, escribe el nombre del nivel, elige <strong>Nivel</strong> y guarda.</>,
   ],
   example: <ExampleFields rows={[["Dentro de", "Zona de guardamuebles"], ["Nombre de la ubicación", "Anaquel de la entrada"], ["Tipo de ubicación", "Estantería"]]} />,
-  check: "Al desplegar el almacén, verás la zona y, dentro de ella, su estantería. Cada ubicación recibe su propio código al guardar.",
+  check: "Para crear otra zona al mismo nivel, vuelve al + del almacén. Para agregar un segundo anaquel en la zona, usa el + de la zona. Cada tipo aparece una sola vez en el recorrido hasta una ubicación.",
 };
 
 const sheetLocations: SetupLesson = {
@@ -25,7 +25,7 @@ const sheetLocations: SetupLesson = {
     <>Revisa las filas y pulsa <strong>Guardar hoja</strong>. Al volver al listado, despliega el almacén y la zona.</>,
   ],
   example: <ExampleFields rows={[["Zona", "Zona de guardamuebles"], ["Estantería dentro de la zona", "Anaquel de la entrada"]]} />,
-  check: "Comprueba que la estantería aparezca dentro de Zona de guardamuebles.",
+  check: "Comprueba que la estantería aparezca dentro de Zona de guardamuebles. Para crear una segunda estantería en esa zona, usa el + de la misma zona.",
 };
 
 export function warehouseGuideWithoutLocalities(hasSheet: boolean, hasRoutes: boolean): Partial<Record<Topic, SetupLesson>> {

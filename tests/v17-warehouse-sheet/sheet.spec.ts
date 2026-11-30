@@ -73,9 +73,18 @@ test("the current worksheet row previews its branch and provisional destination 
   await page.getByLabel("Dentro de, fila 3", { exact: true }).selectOption({ label: "Salida · Nueva 2" });
   await expect(preview).toContainText("Almacén Santiago › Salida › Estantería alta");
   await expect(preview.locator("code")).toHaveText("ALM-??-002-00-AA-0-0");
-  await page.getByLabel("Tipo, fila 3", { exact: true }).selectOption("LEVEL");
-  await expect(preview).toContainText("Revise el tipo y la ubicación superior");
-  await expect(preview.locator("code")).toHaveCount(0);
+  const rackKind = page.getByLabel("Tipo, fila 3", { exact: true });
+  await expect(rackKind.getByRole("option", { name: "Zona", exact: true })).toHaveCount(0);
+  await expect(rackKind.getByRole("option", { name: "Nivel", exact: true })).toHaveCount(0);
+  await expect(rackKind).toHaveValue("RACK");
+  await page.getByRole("button", { name: "Agregar ubicación dentro de fila 3", exact: true }).click();
+  await expect(page.getByLabel("Tipo, fila 4", { exact: true })).toHaveValue("LEVEL");
+  await page.getByLabel("Nombre, fila 4", { exact: true }).fill("Nivel de entrada");
+  await expect(rackKind.getByRole("option", { name: "Pasillo", exact: true })).toHaveCount(0);
+  await expect(rackKind.getByRole("option", { name: "Posición", exact: true })).toHaveCount(0);
+  await page.getByLabel("Dentro de, fila 3", { exact: true }).selectOption({ label: "Entrada · Nueva 1" });
+  await page.getByLabel("Nombre, fila 4", { exact: true }).focus();
+  await expect(preview).toContainText("Almacén Santiago › Entrada › Estantería alta › Nivel de entrada");
   await page.getByLabel("Nombre, fila 1", { exact: true }).focus();
   await expect(preview).toContainText("Recorrido de la fila 1");
   expect(fixture.commands).toHaveLength(0);
@@ -214,13 +223,19 @@ test("a disabled worksheet API leaves creation blocked and never falls back to o
   expect(fixture.commands).toHaveLength(0); expect(fixture.apiRequests.some((path) => path === "/api/materials/warehouses")).toBe(false); expect(fixture.unexpected).toEqual([]);
 });
 
-test("an invalid cyclic draft can be discarded without trapping the user or sending a command", async ({ page }) => {
+test("sibling zones can share a parent and a draft branch cannot be nested in itself", async ({ page }) => {
   const fixture = await sheetSession(page, { sheets: [] }); await openNewSheet(page, "Borrador que se descarta");
   await page.getByRole("button", { name: "Agregar fila", exact: true }).click(); await page.getByLabel("Nombre, fila 1", { exact: true }).fill("Zona A");
   await page.getByRole("button", { name: "Agregar fila", exact: true }).click(); await page.getByLabel("Nombre, fila 2", { exact: true }).fill("Zona B");
-  await page.getByLabel("Dentro de, fila 1", { exact: true }).selectOption({ label: "Zona B · Nueva 2" });
-  await page.getByLabel("Dentro de, fila 2", { exact: true }).selectOption({ label: "Zona A · Nueva 1" });
-  await page.getByRole("button", { name: "Guardar hoja", exact: true }).click(); expect(fixture.commands).toHaveLength(0);
+  const firstParent = page.getByLabel("Dentro de, fila 1", { exact: true });
+  const secondParent = page.getByLabel("Dentro de, fila 2", { exact: true });
+  await expect(firstParent).toHaveValue("");
+  await expect(secondParent).toHaveValue("");
+  await expect(secondParent.getByRole("option", { name: "Zona A · Nueva 1" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Agregar ubicación dentro de fila 1", exact: true }).click();
+  await page.getByLabel("Nombre, fila 3", { exact: true }).fill("Pasillo A");
+  await expect(firstParent.getByRole("option", { name: "Pasillo A · Nueva 3" })).toHaveCount(0);
+  await expect(page.getByLabel("Tipo, fila 1", { exact: true }).getByRole("option", { name: "Pasillo", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Descartar borrador", exact: true }).click(); await expect(page.getByTestId("warehouse-sheet")).toHaveCount(0);
   await page.reload(); await expect(page.getByRole("button", { name: "Nuevo almacén", exact: true })).toBeEnabled(); await expect(page.getByRole("button", { name: "Continuar borrador", exact: true })).toHaveCount(0);
   expect(fixture.commands).toHaveLength(0); expect(fixture.unexpected).toEqual([]); expect(fixture.browserErrors).toEqual([]);

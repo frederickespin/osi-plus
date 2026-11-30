@@ -118,7 +118,7 @@ test("ubicación explícita bajo un padre, búsqueda con antecesores y árbol pl
   await expect(levels).toHaveCount(3);
   await expect(levels.nth(0)).toContainText("Almacén central");
   await expect(levels.nth(1)).toContainText("Embalaje");
-  await expect(levels.nth(2)).toContainText("Nueva ubicación");
+  await expect(levels.nth(2)).toContainText("Pasillo");
   await expect(preview.getByText("CENTRAL/ZONA-01/UBI-…", { exact: true })).toBeVisible();
   await panel.getByLabel("Dentro de", { exact: true }).selectOption(ROOT);
   await expect(levels).toHaveCount(2);
@@ -153,6 +153,46 @@ test("ubicación explícita bajo un padre, búsqueda con antecesores y árbol pl
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
 });
 
+test("el recorrido de LONG-TERM excluye tipos ya usados y permite zonas hermanas", async ({ page }) => {
+  const warehouse = fixture();
+  const aisleRef = randomUUID();
+  const locations = warehouse.locations.map((location) => {
+    if (location.locationRef === ZONE) return { ...location, name: "LONG-TERM" };
+    if (location.locationRef === BIN) return { ...location, locationRef: aisleRef, kind: "AISLE", name: "Pasillo 01", code: "PAS-01", path: "CENTRAL/ZONA-01/PAS-01" };
+    return location;
+  });
+  await session(page, EDIT);
+  const api = await warehouseApi(page, [{ ...warehouse, locations }]);
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: "Agregar ubicación en LONG-TERM", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Nueva ubicación", exact: true });
+  const parent = panel.getByLabel("Dentro de", { exact: true });
+  const type = panel.getByLabel("Tipo de ubicación", { exact: true });
+  await expect(type).toHaveValue("AISLE");
+  await expect(type.getByRole("option", { name: "Zona", exact: true })).toHaveCount(0);
+  await expect(type.getByRole("option", { name: "Pasillo", exact: true })).toHaveCount(1);
+
+  await parent.selectOption(aisleRef);
+  await expect(type).toHaveValue("RACK");
+  await expect(type.getByRole("option", { name: "Zona", exact: true })).toHaveCount(0);
+  await expect(type.getByRole("option", { name: "Pasillo", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("listitem").last()).toContainText("Estantería");
+
+  await parent.selectOption(ROOT);
+  await type.selectOption("ZONE");
+  await panel.getByLabel("Nombre de la ubicación", { exact: true }).fill("SHORT-TERM");
+  await parent.selectOption(ZONE);
+  await expect(type).toHaveValue("AISLE");
+  await expect(panel.getByLabel("Nombre de la ubicación", { exact: true })).toHaveValue("SHORT-TERM");
+  await parent.selectOption(ROOT);
+  await type.selectOption("ZONE");
+  await panel.getByRole("button", { name: "Guardar ubicación" }).click();
+  await expect(panel).toHaveCount(0);
+  expect(api.writes).toHaveLength(1);
+  expect(api.writes[0].body).toMatchObject({ parentLocationRef: ROOT, name: "SHORT-TERM", kind: "ZONE" });
+  expect(api.rows()[0].locations.filter((location) => location.kind === "ZONE" && location.parentLocationRef === ROOT)).toHaveLength(2);
+});
+
 test("al recuperar un alta, la nomenclatura espera la consulta del padre real", async ({ page }) => {
   await session(page, EDIT);
   const api = await warehouseApi(page, [fixture()], { dropFirstWrite: true });
@@ -171,6 +211,39 @@ test("al recuperar un alta, la nomenclatura espera la consulta del padre real", 
   await page.getByRole("button", { name: "Reintentar consulta" }).click();
   await expect(preview.getByText("CENTRAL/ZONA-01/UBI-…", { exact: true })).toBeVisible();
   expect(api.writes).toHaveLength(1);
+});
+
+test("un guardado pendiente de la versión anterior comprueba el mismo intento antes de corregir el tipo", async ({ page }) => {
+  await session(page, EDIT);
+  const api = await warehouseApi(page, [fixture()]);
+  await page.goto("/warehouses/spaces");
+  const draft = {
+    requestId: randomUUID(),
+    change: { operation: "WAREHOUSE_LOCATION_CREATE", warehouseRef: WAREHOUSE, parentLocationRef: ZONE, name: "Interior", kind: "ZONE" },
+  };
+  await page.evaluate((pending) => {
+    sessionStorage.setItem("osi-plus.warehouses.pending.v1:82222222-2222-4222-8222-222222222222", JSON.stringify({ version: 1, draft: pending }));
+  }, draft);
+  const endpoint = "**/api/materials/warehouses/locations";
+  await page.route(endpoint, async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ requestId: draft.requestId, kind: "ZONE", parentLocationRef: ZONE });
+    await route.fulfill({ status: 409, json: { ok: false, error: "MATERIALS_LOCATION_KIND_REPEATED" } });
+  }, { times: 1 });
+  await page.reload();
+  const type = page.getByLabel("Tipo de ubicación", { exact: true });
+  await expect(type).toBeDisabled();
+  await expect(type).toHaveValue("ZONE");
+  await page.getByRole("button", { name: "Reintentar guardado" }).click();
+  await expect(page.getByRole("alert")).toContainText("tipo ya aparece en el recorrido");
+  await expect(type).toBeEnabled();
+  await expect(type).toHaveValue("AISLE");
+  await expect(type.getByRole("option", { name: "Zona", exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Nombre de la ubicación", { exact: true })).toHaveValue("Interior");
+  await page.getByRole("button", { name: "Guardar ubicación" }).click();
+  await expect(page.getByText(/^Guardado: Interior/)).toBeVisible();
+  expect(api.writes).toHaveLength(1);
+  expect(api.writes[0].body).toMatchObject({ parentLocationRef: ZONE, name: "Interior", kind: "AISLE" });
+  expect(api.writes[0].body.requestId).not.toBe(draft.requestId);
 });
 
 test("editar nombres conserva códigos y referencias y envía la versión visible", async ({ page }) => {

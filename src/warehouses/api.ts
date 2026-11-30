@@ -20,7 +20,7 @@ export class WarehouseApiError extends Error {
 // request whose result is still uncertain.
 const RECEIPT_CHECKED_REJECTIONS = new Set([
   "MATERIALS_VERSION_CONFLICT", "MATERIALS_RESOURCE_NOT_FOUND", "MATERIALS_RESOURCE_INACTIVE",
-  "MATERIALS_LOCATION_LIMIT_REACHED", "MATERIALS_LOCATION_TREE_INVALID", "MATERIALS_WAREHOUSE_ROOT_EDIT_REQUIRED",
+  "MATERIALS_LOCATION_LIMIT_REACHED", "MATERIALS_LOCATION_TREE_INVALID", "MATERIALS_LOCATION_KIND_REPEATED", "MATERIALS_WAREHOUSE_ROOT_EDIT_REQUIRED",
   "MATERIALS_CODE_CONFLICT",
   "WAREHOUSE_CONFIGURATION_VERSION_CONFLICT", "WAREHOUSE_AREA_USE_NAME_CONFLICT", "WAREHOUSE_AREA_USE_CODE_CONFLICT",
   "WAREHOUSE_AREA_USE_NOT_FOUND", "WAREHOUSE_AREA_USE_INACTIVE", "WAREHOUSE_LOCATION_NOT_FOUND",
@@ -210,6 +210,7 @@ export function warehouseErrorText(error: unknown): string {
     MATERIALS_IDEMPOTENCY_CONFLICT: "Este intento ya tiene otros datos asociados. Actualice el listado antes de continuar.",
     MATERIALS_CODE_CONFLICT: "No se pudo asignar un código único. Actualice el listado y vuelva a intentar el alta.",
     MATERIALS_LOCATION_TREE_INVALID: "La ubicación superior no corresponde a este almacén.",
+    MATERIALS_LOCATION_KIND_REPEATED: "Ese tipo ya aparece en el recorrido. Elija otro tipo o cambie la ubicación superior.",
     MATERIALS_LOCATION_LIMIT_REACHED: "El recorrido supera la profundidad admitida. Seleccione una ubicación superior.",
     MATERIALS_WAREHOUSE_ROOT_EDIT_REQUIRED: "Cambie el nombre desde la ficha del almacén principal.",
     MATERIALS_DISABLED: "Almacenes todavía no está habilitado en este entorno.",

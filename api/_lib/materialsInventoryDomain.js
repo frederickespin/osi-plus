@@ -182,11 +182,15 @@ export async function createWarehouse(prisma, context, raw) {
     const nodes = input.locations ?? [{ code, name: input.name, kind: "WAREHOUSE_ROOT", parentCode: null }];
     const byCode = new Map(); const locations = [];
     for (const node of nodes) {
-      const parent = node.parentCode ? byCode.get(node.parentCode) : null;
+      const parentEntry = byCode.get(node.parentCode);
+      const parent = parentEntry?.location;
+      const ancestorKinds = parentEntry?.branchKinds ?? [];
+      if (ancestorKinds.includes(node.kind)) fail("MATERIALS_LOCATION_KIND_REPEATED", 409);
       const depth = parent ? parent.depth + 1 : 0; const path = parent ? `${parent.path}/${node.code}` : node.code;
       if (depth > 32 || path.length > 600) fail("MATERIALS_LOCATION_LIMIT_REACHED", 409);
       const location = await tx.materialLocation.create({ data: { tenantId: context.tenantId, warehouseId: warehouse.id, parentLocationId: parent?.id, code: node.code, name: node.name, kind: node.kind, depth, path } });
-      byCode.set(node.code, location); locations.push(location);
+      byCode.set(node.code, { location, branchKinds: [...ancestorKinds, node.kind] });
+      locations.push(location);
     }
     return recordWarehouseCommand(tx, context, input, warehouse.warehouseRef, "MaterialWarehouse", publicWarehouse({ ...warehouse, locations }));
   });
@@ -203,10 +207,13 @@ export async function createWarehouseLocation(prisma, context, raw) {
     const parent = locations.find((location) => location.locationRef === input.parentLocationRef);
     if (!parent) fail("MATERIALS_RESOURCE_NOT_FOUND", 404);
     const byId = new Map(locations.map((location) => [location.id, location]));
-    const visited = new Set(); let ancestor = parent;
+    const visited = new Set();
+    const ancestorKinds = new Set();
+    let ancestor = parent;
     while (ancestor) {
       if (visited.has(ancestor.id) || visited.size > 32) fail("MATERIALS_LOCATION_TREE_INVALID", 409);
       visited.add(ancestor.id);
+      ancestorKinds.add(ancestor.kind);
       if (ancestor.status !== "ACTIVE") fail("MATERIALS_RESOURCE_INACTIVE", 409);
       if (!ancestor.parentLocationId) break;
       ancestor = byId.get(ancestor.parentLocationId);
@@ -215,6 +222,7 @@ export async function createWarehouseLocation(prisma, context, raw) {
     const code = automaticWarehouseCode("UBI", context, input, warehouse.warehouseRef);
     const depth = parent.depth + 1; const path = `${parent.path}/${code}`;
     if (depth > 32 || path.length > 600) fail("MATERIALS_LOCATION_LIMIT_REACHED", 409);
+    if (ancestorKinds.has(input.kind)) fail("MATERIALS_LOCATION_KIND_REPEATED", 409);
     const location = await tx.materialLocation.create({ data: { tenantId: context.tenantId, warehouseId: warehouse.id, parentLocationId: parent.id, code, name: input.name, kind: input.kind, depth, path } });
     return recordWarehouseCommand(tx, context, input, location.locationRef, "MaterialLocation", publicWarehouseLocation(location, parent.locationRef));
   });

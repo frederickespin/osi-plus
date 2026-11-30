@@ -12,7 +12,7 @@ const permissions = ["inventory:stock:view", "inventory:catalog:manage"];
 const context = (tag) => ({ tenantId: `tenant-space-${suffix}-${tag}`, membershipId: `membership-space-${suffix}-${tag}`, userId: `user-space-${suffix}-${tag}`, role: "A", effectivePermissions: permissions, deniedPermissions: [] });
 const ctx = context("a"); const other = context("b");
 function command(operation, payload, scope = {}, requestId = crypto.randomUUID()) { return { requestId, payloadHash: canonicalPayloadHash({ operation, requestId, ...scope, ...payload }), ...payload }; }
-function childPayload(warehouse, parent, name = "Zona física") { return { warehouseRef: warehouse.warehouseRef, parentLocationRef: parent.locationRef, name, kind: "ZONE" }; }
+function childPayload(warehouse, parent, name = "Zona física", kind = "ZONE") { return { warehouseRef: warehouse.warehouseRef, parentLocationRef: parent.locationRef, name, kind }; }
 let warehouse; let root; let child; let secondWarehouse; let foreignWarehouse;
 
 before(async () => {
@@ -67,9 +67,49 @@ test("concurrent explicit child creation preserves selected parent without extra
 });
 
 test("distinct concurrent child commands keep separate identities and valid hierarchy", async () => {
-  const children = await Promise.all(Array.from({ length: 4 }, (_, index) => createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(warehouse, child, `Posición ${index + 1}`)))));
+  const children = await Promise.all(Array.from({ length: 4 }, (_, index) => createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(warehouse, child, `Posición ${index + 1}`, "BIN")))));
   assert.equal(new Set(children.map((entry) => entry.code)).size, 4); assert.equal(new Set(children.map((entry) => entry.locationRef)).size, 4);
   for (const entry of children) { assert.equal(entry.parentLocationRef, child.locationRef); assert.equal(entry.depth, 2); }
+});
+
+test("adding a location rejects its parent's kind and kinds used earlier in the same branch", async () => {
+  const aisle = await createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(warehouse, child, "Pasillo de largo plazo", "AISLE")));
+  const locationsBefore = await prisma.materialLocation.count({ where: { tenantId: ctx.tenantId } });
+  for (const parent of [child, aisle]) {
+    const input = command("WAREHOUSE_LOCATION_CREATE", childPayload(warehouse, parent));
+    await assert.rejects(() => createWarehouseLocation(prisma, ctx, input), { code: "MATERIALS_LOCATION_KIND_REPEATED", status: 409 });
+    assert.equal(await prisma.materialInventoryCommand.count({ where: { tenantId: ctx.tenantId, requestId: input.requestId } }), 0);
+  }
+  assert.equal(await prisma.materialLocation.count({ where: { tenantId: ctx.tenantId } }), locationsBefore);
+});
+
+test("an explicit tree cannot introduce repeated kinds, including operational kinds, in the same branch", async () => {
+  const code = "INVALID-BRANCH";
+  const input = command("WAREHOUSE_CREATE", { code, name: "Árbol con tipo repetido", locations: [
+    { code: "ROOT", name: "Principal", kind: "WAREHOUSE_ROOT", parentCode: null },
+    { code: "RECV", name: "Recepción", kind: "RECEIVING", parentCode: "ROOT" },
+    { code: "A", name: "Pasillo", kind: "AISLE", parentCode: "RECV" },
+    { code: "RECV-2", name: "Otra recepción", kind: "RECEIVING", parentCode: "A" },
+  ] });
+  await assert.rejects(() => createWarehouse(prisma, ctx, input), { code: "MATERIALS_LOCATION_KIND_REPEATED", status: 409 });
+  assert.equal(await prisma.materialWarehouse.count({ where: { tenantId: ctx.tenantId, code } }), 0);
+  assert.equal(await prisma.materialInventoryCommand.count({ where: { tenantId: ctx.tenantId, requestId: input.requestId } }), 0);
+});
+
+test("a previous save can be replayed in a legacy branch and an unused kind can still be added", async () => {
+  const historical = await createWarehouse(prisma, ctx, command("WAREHOUSE_CREATE", { name: "Almacén histórico" }));
+  const area = await createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(historical, historical.locations[0])));
+  const input = command("WAREHOUSE_LOCATION_CREATE", childPayload(historical, area, "Recepción", "RECEIVING"));
+  const received = await createWarehouseLocation(prisma, ctx, input);
+  // Model a historical repeated branch with a real, previously successful receipt.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL search_path = pg_catalog, osi, pg_temp`;
+    await tx.materialLocation.updateMany({ where: { tenantId: ctx.tenantId, locationRef: area.locationRef }, data: { kind: "RECEIVING" } });
+  });
+  assert.deepEqual(await createWarehouseLocation(prisma, ctx, input), received);
+  await assert.rejects(() => createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(historical, received, "Otra recepción", "RECEIVING"))), /MATERIALS_LOCATION_KIND_REPEATED/);
+  const next = await createWarehouseLocation(prisma, ctx, command("WAREHOUSE_LOCATION_CREATE", childPayload(historical, received, "Zona de entrega")));
+  assert.equal(next.parentLocationRef, received.locationRef);
 });
 
 test("a child and its retry use the same location when the connection starts outside the warehouse schema", async () => {
@@ -153,21 +193,30 @@ test("explicit legacy trees retain requested codes and expose parent refs", asyn
   await assert.rejects(() => createWarehouse(prisma, ctx, command("WAREHOUSE_CREATE", { code: "LEGACY", name: "Duplicado", locations: [{ code: "ROOT", name: "Root", kind: "WAREHOUSE_ROOT", parentCode: null }] })), /MATERIALS_CODE_CONFLICT/);
 });
 
-test("depth and path limits fail atomically without creating a partial warehouse", async () => {
-  for (const [code, count, width] of [["TOO-DEEP", 34, 0], ["TOO-LONG", 10, 64]]) {
-    const locations = Array.from({ length: count }, (_, index) => ({ code: `N${index}`.padEnd(width, "X"), name: `Lugar ${index}`, kind: index ? "ZONE" : "WAREHOUSE_ROOT", parentCode: index ? `N${index - 1}`.padEnd(width, "X") : null }));
-    const input = command("WAREHOUSE_CREATE", { code, name: "Árbol inválido", locations });
-    await assert.rejects(() => createWarehouse(prisma, ctx, input), /MATERIALS_LOCATION_LIMIT_REACHED/);
-    assert.equal(await prisma.materialWarehouse.count({ where: { tenantId: ctx.tenantId, code } }), 0);
-    assert.equal(await prisma.materialInventoryCommand.count({ where: { tenantId: ctx.tenantId, requestId: input.requestId } }), 0);
-  }
+test("an overlong path fails atomically without creating a partial warehouse", async () => {
+  const kinds = ["WAREHOUSE_ROOT", "ZONE", "AISLE", "RACK", "LEVEL", "BIN", "RECEIVING", "DISPATCH", "QUARANTINE", "OTHER"];
+  const locations = kinds.map((kind, index) => ({ code: kind.padEnd(64, "X"), name: `Lugar ${index}`, kind, parentCode: kinds[index - 1]?.padEnd(64, "X") ?? null }));
+  const code = "TOO-LONG";
+  const input = command("WAREHOUSE_CREATE", { code, name: "Árbol inválido", locations });
+  await assert.rejects(() => createWarehouse(prisma, ctx, input), /MATERIALS_LOCATION_LIMIT_REACHED/);
+  assert.equal(await prisma.materialWarehouse.count({ where: { tenantId: ctx.tenantId, code } }), 0);
+  assert.equal(await prisma.materialInventoryCommand.count({ where: { tenantId: ctx.tenantId, requestId: input.requestId } }), 0);
 });
 
-test("adding a child respects depth and path limits in existing valid trees", async () => {
+test("adding a child respects depth and path limits in historical trees", async () => {
   for (const [code, count, width] of [["MAX-DEPTH", 33, 0], ["MAX-PATH", 9, 64]]) {
-    const locations = Array.from({ length: count }, (_, index) => ({ code: `N${index}`.padEnd(width, "X"), name: `Lugar ${index}`, kind: index ? "ZONE" : "WAREHOUSE_ROOT", parentCode: index ? `N${index - 1}`.padEnd(width, "X") : null }));
-    const tree = await createWarehouse(prisma, ctx, command("WAREHOUSE_CREATE", { code, name: "Árbol límite", locations }));
-    const input = command("WAREHOUSE_LOCATION_CREATE", childPayload(tree, tree.locations.at(-1)));
+    const tree = await createWarehouse(prisma, ctx, command("WAREHOUSE_CREATE", { code, name: "Árbol límite", locations: [{ code: "N0".padEnd(width, "X"), name: "Principal", kind: "WAREHOUSE_ROOT", parentCode: null }] }));
+    // Seed a pre-existing layout that the current creation rules would reject.
+    const last = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL search_path = pg_catalog, osi, pg_temp`;
+      let parent = await tx.materialLocation.findFirstOrThrow({ where: { tenantId: ctx.tenantId, locationRef: tree.locations[0].locationRef } });
+      for (let index = 1; index < count; index++) {
+        const segment = `N${index}`.padEnd(width, "X");
+        parent = await tx.materialLocation.create({ data: { tenantId: ctx.tenantId, warehouseId: parent.warehouseId, parentLocationId: parent.id, code: segment, name: `Lugar ${index}`, kind: "ZONE", depth: index, path: `${parent.path}/${segment}` } });
+      }
+      return parent;
+    });
+    const input = command("WAREHOUSE_LOCATION_CREATE", childPayload(tree, last, "Pasillo adicional", "AISLE"));
     await assert.rejects(() => createWarehouseLocation(prisma, ctx, input), /MATERIALS_LOCATION_LIMIT_REACHED/);
     assert.equal(await prisma.materialLocation.count({ where: { tenantId: ctx.tenantId, warehouse: { warehouseRef: tree.warehouseRef } } }), count);
   }

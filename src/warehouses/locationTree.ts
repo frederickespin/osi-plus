@@ -24,18 +24,12 @@ export function locationNamePath(warehouse: WarehouseRow, location: WarehouseLoc
   return [warehouse.name, ...parts].join(" › ");
 }
 
-export function canAddInside(warehouse: WarehouseRow, location: WarehouseLocationRow) {
-  if (warehouse.status !== "ACTIVE" || location.depth >= 32 || location.path.length + 21 > 600) return false;
-  const byRef = new Map(warehouse.locations.map((row) => [row.locationRef, row]));
-  const seen = new Set<string>();
-  let current: WarehouseLocationRow | undefined = location;
-  while (current) {
-    if (current.status !== "ACTIVE" || seen.has(current.locationRef)) return false;
-    seen.add(current.locationRef);
-    if (current.parentLocationRef === null) return true;
-    current = byRef.get(current.parentLocationRef);
-  }
-  return false;
+export function availableLocationKinds(warehouse: WarehouseRow, parent: WarehouseLocationRow) {
+  if (warehouse.status !== "ACTIVE" || parent.depth >= 32 || parent.path.length + 21 > 600) return [];
+  const lineage = locationLineage(warehouse, parent);
+  if (lineage[0]?.parentLocationRef !== null || lineage.some((row) => row.status !== "ACTIVE")) return [];
+  const usedKinds = new Set(lineage.map((row) => row.kind));
+  return Object.keys(LOCATION_KIND_LABELS).filter((kind) => kind !== "WAREHOUSE_ROOT" && !usedKinds.has(kind));
 }
 
 export type SpaceTreeRow = Readonly<{

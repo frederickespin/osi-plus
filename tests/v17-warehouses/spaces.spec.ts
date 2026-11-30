@@ -84,8 +84,13 @@ test("alta de almacén sin código manual ni ubicaciones inventadas, con campos 
   const seen = await session(page, EDIT); const api = await warehouseApi(page);
   await page.goto("/warehouses/spaces");
   await expect(page.getByText("Todavía no hay almacenes registrados.")).toBeVisible();
+  await page.getByRole("button", { name: "Guía de Almacenes", exact: true }).click();
+  const lesson = page.getByRole("region", { name: "Guía de Sucursales y almacenes" });
+  await expect(lesson.getByRole("heading", { name: "Registrar los almacenes de una sucursal" })).toBeVisible();
+  await expect(lesson).toContainText("Guardar almacén");
   await page.getByRole("button", { name: "Nuevo almacén", exact: true }).click();
   const panel = page.getByRole("region", { name: "Nuevo almacén", exact: true });
+  await expect(panel.getByLabel("Número de localidad", { exact: true })).toHaveCount(0);
   await expect(panel.getByText("Código automático al guardar.")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(panel.getByRole("textbox")).toHaveCount(1);

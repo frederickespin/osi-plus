@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { FileText } from "lucide-react";
 import AdministrationSetupGuide, { ExampleFields, type SetupLesson } from "@/administration/AdministrationSetupGuide";
+import { isWarehouseConfigurationUiEnabled } from "./configurationMode";
+import { isWarehouseLocalitiesUiEnabled } from "./localitiesMode";
+import { isWarehouseRoutesUiEnabled } from "./routesMode";
+import { isWarehouseSheetUiEnabled } from "./sheetMode";
+import { warehouseGuideWithoutLocalities } from "./warehouseGuideWithoutLocalities";
 
 const topics = ["branches", "uses", "spaces", "repeated", "custody", "controls"] as const;
 type GuideTopic = typeof topics[number];
@@ -14,6 +19,26 @@ const labels: Record<GuideTopic, string> = {
   custody: "Salida de excedentes",
   controls: "Controles de ubicaciones",
 };
+
+function branchLessonWithoutLocalities(hasSheet: boolean): SetupLesson {
+  return {
+    title: "Registrar los almacenes de una sucursal",
+    purpose: "Esta vista registra cada almacén individualmente. Elige un nombre que incluya la ciudad o el recinto para encontrar juntos los almacenes de la misma sucursal. La agrupación por Localidad (S1, S2…) requiere la hoja con ese campo habilitado.",
+    steps: [
+      <>En <strong>Almacenes → Espacios y ubicaciones</strong>, busca la ciudad para revisar los almacenes que ya figuran. Para registrar uno nuevo, pulsa <strong>Nuevo almacén</strong>.</>,
+      <>En <strong>Nombre del almacén</strong>, escribe <strong>Guardamuebles Santo Domingo</strong>. Pulsa <strong>{hasSheet ? "Guardar hoja" : "Guardar almacén"}</strong>. El sistema asigna el código y muestra el almacén en el listado.</>,
+      <>Si el mismo recinto también tiene un almacén de materiales, pulsa otra vez <strong>Nuevo almacén</strong>, escribe <strong>Materiales Santo Domingo</strong> y guarda. Al buscar <strong>Santo Domingo</strong> encontrarás los dos.</>,
+      <>Para otro recinto, registra <strong>Guardamuebles Santiago</strong> con los mismos pasos. Usa la ciudad o un nombre más específico si tienes varias sucursales en esa ciudad.</>,
+      <>Si los vehículos salen de esa sucursal, abre <strong>Administración → Motor Logístico → Sedes</strong>. Busca primero la sede. Para darla de alta, pulsa <strong>Nueva sede</strong> (+), completa <strong>Nombre de la sede</strong>, <strong>Tipo de sede</strong> y <strong>Dirección de la sede</strong>. Señala la salida en el mapa y pulsa <strong>Guardar sede</strong>.</>,
+    ],
+    example: <ExampleFields rows={[
+      ["Santo Domingo · efectos de clientes", "Guardamuebles Santo Domingo"],
+      ["Santo Domingo · materiales", "Materiales Santo Domingo"],
+      ["Santiago · efectos de clientes", "Guardamuebles Santiago"],
+    ]} />,
+    check: "Comprueba los nombres y códigos en Espacios y ubicaciones. Si registraste la sede en Logística, comprueba allí su dirección y punto de salida. Los dos registros se guardan por separado.",
+  };
+}
 
 const lessons: Record<GuideTopic, SetupLesson> = {
   branches: {
@@ -122,8 +147,19 @@ export default function WarehouseSetupGuide({ activeTopic = "branches", triggerC
   triggerContainer?: HTMLElement | null;
   children: ReactNode;
 }) {
+  const hasLocalities = isWarehouseLocalitiesUiEnabled();
+  const hasSheet = isWarehouseSheetUiEnabled();
+  const hasConfiguration = isWarehouseConfigurationUiEnabled();
+  const visibleTopics = topics.filter((topic) => (hasSheet || topic !== "repeated")
+    && (hasConfiguration || (topic !== "controls" && topic !== "uses")));
+  const visibleLessons = hasLocalities ? lessons : {
+    ...lessons,
+    branches: branchLessonWithoutLocalities(hasSheet),
+    ...warehouseGuideWithoutLocalities(hasSheet, isWarehouseRoutesUiEnabled()),
+  };
   return <AdministrationSetupGuide<GuideTopic> title="Almacenes" triggerContainer={triggerContainer}
-    navigation={null} activeTopic={activeTopic} topics={topics} setupOrder={topics} labels={labels} lessons={lessons}
+    navigation={null} activeTopic={visibleTopics.includes(activeTopic) ? activeTopic : "branches"} topics={visibleTopics}
+    setupOrder={visibleTopics} labels={hasLocalities ? labels : { ...labels, spaces: "Ubicaciones del almacén" }} lessons={visibleLessons}
     panelActions={<a href={`${import.meta.env.BASE_URL}guias/almacenes-espacios-y-ubicaciones.pdf`} target="_blank"
       rel="noopener noreferrer" aria-label="Abrir guía en PDF" title="Abrir guía en PDF"
       className="inline-flex h-8 items-center gap-1 rounded px-1.5 text-xs font-semibold text-[#0070a8] hover:bg-sky-50 focus-visible:outline-sky-700">

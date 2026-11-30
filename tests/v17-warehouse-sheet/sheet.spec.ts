@@ -4,6 +4,12 @@ import { BIN_REF, MANAGER, MANAGER_REF, PERSON, SHEET, STOCK, USE_REF, ZONE_REF,
 test("one page creates a complete 32-row sheet with use, manager and compact direct-entry quantities", async ({ page }, testInfo) => {
   const fixture = await sheetSession(page, { sheets: [] });
   await openNewSheet(page, "Almacén de operaciones");
+  await page.getByRole("button", { name: "Guía de Almacenes", exact: true }).click();
+  const branches = page.getByRole("region", { name: "Guía de Sucursales y almacenes" });
+  await expect(branches.getByRole("heading", { name: "Registrar los almacenes de una sucursal" })).toBeVisible();
+  await expect(branches).toContainText("Guardar hoja");
+  await expect(page.getByLabel("Número de localidad", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cerrar guía", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByLabel("Uso del almacén", { exact: true }).selectOption(USE_REF);
   await page.getByLabel("Encargado", { exact: true }).selectOption(MANAGER_REF);

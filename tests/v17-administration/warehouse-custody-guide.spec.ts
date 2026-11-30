@@ -27,10 +27,10 @@ test("la guía de almacenes se consulta desde el listado de clientes y su recepc
   await expect(list.getByText(lot.lotCode, { exact: true })).toBeVisible();
   const trigger = page.getByRole("button", { name: "Guía de Almacenes", exact: true });
   await trigger.click();
-  await expect(page.getByRole("heading", { name: "Crear una sucursal y registrar sus almacenes" })).toBeVisible();
-  await page.getByLabel("Tema de ayuda").selectOption({ label: "Salida de excedentes" });
-  const topic = page.getByRole("region", { name: "Guía de Salida de excedentes" });
-  await expect(topic.getByText("Preparar una zona de salida", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Registrar los almacenes de una sucursal" })).toBeVisible();
+  await page.getByLabel("Tema de ayuda").selectOption({ label: "Ubicaciones del almacén" });
+  const topic = page.getByRole("region", { name: "Guía de Ubicaciones del almacén" });
+  await expect(topic.getByRole("heading", { name: "Agregar una ubicación dentro del almacén" })).toBeVisible();
   await list.getByRole("button", { name: "Abrir", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Recepción activa", exact: true })).toBeVisible();
   await expect(topic).toBeVisible();

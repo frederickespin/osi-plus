@@ -8,7 +8,11 @@ import { POPULATED_SHEET, SHEET, fulfill, openNewSheet, sheetSession } from "./f
 const locality = (page: Page) => page.getByLabel("Número de localidad", { exact: true });
 const identifier = (page: Page, label: string) => page.getByLabel(`Identificador de ${label}`, { exact: true });
 const save = (page: Page) => page.getByRole("button", { name: "Guardar hoja", exact: true });
-const add = (page: Page) => page.getByRole("button", { name: "Agregar recorrido a la hoja", exact: true });
+const saveLocation = (page: Page) => page.getByRole("button", { name: "Guardar ubicación", exact: true });
+async function openLocation(page: Page, number = 4) {
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: `Agregar ubicación en Almacén ${number}`, exact: true }).click();
+}
 function configured(number: number, localityNumber: number | null): WarehouseSheet {
   return { ...SHEET, name: `Almacén ${number}`, warehouseNumber: number, localityNumber, warehouseLabel: `ALM-${String(number).padStart(2, "0")}`,
     locations: SHEET.locations.map((location) => {
@@ -46,7 +50,7 @@ test("existing warehouses remain unassigned and a locality-only save preserves e
 });
 
 test("container bank format uses S1 ALM4 and level02 while the saved identifier stays2", async ({ page }, testInfo) => {
-  const fixture = await sheetSession(page, { sheets: [configured(4, 1)] }); await openExisting(page);
+  const fixture = await sheetSession(page, { sheets: [configured(4, 1)] }); await openLocation(page);
   await expect(identifier(page, "nivel")).toHaveAttribute("maxlength", "2"); await expect(identifier(page, "nivel")).toHaveValue("00");
   await identifier(page, "estantería").fill("AA"); await identifier(page, "nivel").fill("02"); await identifier(page, "nivel").blur();
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM4-000-00-AA-02-0"); await noOverflow(page);
@@ -81,7 +85,7 @@ test("container bank format uses S1 ALM4 and level02 while the saved identifier 
     await page.setViewportSize(viewport);
   }
   await page.screenshot({ path: `/tmp/osi-warehouse-20e-bank-${testInfo.project.name}.png`, fullPage: true, animations: "disabled" });
-  await add(page).click(); await expect(page.getByTestId("warehouse-sheet-row").last()).toContainText("S1-ALM4-000-00-AA-02-0"); await save(page).click();
+  await saveLocation(page).click(); await expect(page.getByText(/^Guardado: Almacén 4/)).toBeVisible();
   await expect(page.getByTestId("warehouse-sheet")).toHaveCount(0);
   expect(fixture.commands[0].rows).toMatchObject([{ kind: "RACK", identifier: "AA" }, { kind: "LEVEL", identifier: "2" }]);
   expect(fixture.getSheets()[0].locations.at(-1)?.address).toMatchObject({ label: "ALM-04-000-00-AA-2-0", displayLabel: "S1-ALM4-000-00-AA-02-0", levelNumber: 2 });
@@ -96,7 +100,7 @@ test("el botón + registra un anaquel y su bandeja sin nombres y permite continu
   await page.getByRole("button", { name: "Agregar ubicación en Almacén 4", exact: true }).click();
 
   const label = page.getByTestId("warehouse-route-label");
-  const saveRoute = page.getByRole("button", { name: "Guardar recorrido", exact: true });
+  const saveRoute = page.getByRole("button", { name: "Guardar ubicación", exact: true });
   await expect(saveRoute).toBeDisabled();
   await expect(identifier(page, "zona")).toHaveValue("000");
   await expect(identifier(page, "pasillo")).toHaveValue("00");
@@ -158,7 +162,7 @@ test("el botón + de una zona anterior conserva LONG-TERM como madre al asignar 
   await identifier(page, "estantería").fill("AA");
   await identifier(page, "nivel").fill("02");
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM4-001-00-AA-02-0");
-  await page.getByRole("button", { name: "Guardar recorrido", exact: true }).click();
+  await page.getByRole("button", { name: "Guardar ubicación", exact: true }).click();
 
   const rows = page.getByTestId("warehouse-space-row");
   await expect(rows).toHaveCount(4);
@@ -186,7 +190,7 @@ test("si se pierde la confirmación del +, reintentar después de recargar recup
   await page.getByRole("button", { name: "Agregar ubicación en Almacén 4", exact: true }).click();
   await identifier(page, "estantería").fill("AA");
   await identifier(page, "nivel").fill("02");
-  await page.getByRole("button", { name: "Guardar recorrido", exact: true }).click();
+  await page.getByRole("button", { name: "Guardar ubicación", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("No se pudo confirmar el guardado");
   await expect(identifier(page, "estantería")).toBeDisabled();
   await page.reload();
@@ -202,23 +206,33 @@ test("si se pierde la confirmación del +, reintentar después de recargar recup
 });
 
 test("GM1 reference route previews and persists the exact S1-ALM2-GM1-01-AB-03-0 label", async ({ page }) => {
-  const fixture = await sheetSession(page, { sheets: [configured(2, 1)] }); await openExisting(page, 2);
+  const fixture = await sheetSession(page, { sheets: [configured(2, 1)] }); await openLocation(page, 2);
   for (const [name, value] of [["zona", "GM1"], ["pasillo", "01"], ["estantería", "AB"], ["nivel", "03"]]) await identifier(page, name).fill(value);
   await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM2-GM1-01-AB-03-0");
-  await add(page).click(); await save(page).click(); await expect(page.getByTestId("warehouse-sheet")).toHaveCount(0);
+  await saveLocation(page).click(); await expect(page.getByText(/^Guardado: Almacén 2/)).toBeVisible();
   expect(fixture.commands[0].rows).toMatchObject([{ identifier: "GM1" }, { identifier: "01" }, { identifier: "AB" }, { identifier: "3" }]);
   expect(fixture.getSheets()[0].locations.at(-1)?.address?.displayLabel).toBe("S1-ALM2-GM1-01-AB-03-0");
   expect(fixture.browserErrors).toEqual([]); expect(fixture.unexpected).toEqual([]);
 });
 
-test("new warehouse proposes1 and an edited locality and unadded route survive reload", async ({ page }) => {
-  const fixture = await sheetSession(page, { sheets: [] }); await openNewSheet(page, "Madera sintética");
-  await expect(locality(page)).toHaveValue("1"); await expect(page.getByTestId("warehouse-route-label")).toHaveText("S1-ALM?-000-00-00-00-0");
-  await locality(page).fill("3"); await identifier(page, "estantería").fill("AA"); await identifier(page, "nivel").fill("02"); await identifier(page, "nivel").blur();
-  await page.reload(); await expect(locality(page)).toHaveValue("3"); await expect(identifier(page, "nivel")).toHaveValue("02");
-  await expect(page.getByTestId("warehouse-route-label")).toHaveText("S3-ALM?-000-00-AA-02-0"); expect(fixture.commands).toHaveLength(0);
-  await add(page).click(); await save(page).click(); await expect(page.getByText(/^Guardado: Madera sintética/)).toBeVisible();
-  expect(fixture.commands[0].localityNumber).toBe(3); expect(fixture.getSheets()[0].localityNumber).toBe(3);
+test("crear un almacén conserva la localidad al recargar y deja sus ubicaciones para el +", async ({ page }) => {
+  const fixture = await sheetSession(page, { sheets: [] });
+  await openNewSheet(page, "Madera sintética");
+  await expect(locality(page)).toHaveValue("1");
+  await locality(page).fill("3");
+  await page.reload();
+  await expect(locality(page)).toHaveValue("3");
+  await expect(page.getByTestId("warehouse-route-builder")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Agregar fila" })).toHaveCount(0);
+  await save(page).click();
+  await expect(page.getByText(/^Guardado: Madera sintética/)).toBeVisible();
+  expect(fixture.commands[0]).toMatchObject({ localityNumber: 3, rows: [] });
+  await page.getByRole("button", { name: "Agregar ubicación en Madera sintética" }).click();
+  await identifier(page, "estantería").fill("AA");
+  await identifier(page, "nivel").fill("02");
+  await expect(page.getByTestId("warehouse-route-label")).toHaveText("S3-ALM1-000-00-AA-02-0");
+  await saveLocation(page).click();
+  await expect(page.getByTestId("warehouse-space-row")).toHaveCount(3);
   expect(fixture.getSheets()[0].locations.at(-1)?.address?.displayLabel).toBe("S3-ALM1-000-00-AA-02-0");
   expect(fixture.unexpected).toEqual([]); expect(fixture.browserErrors).toEqual([]);
 });

@@ -5,7 +5,7 @@ import { isWarehouseConfigurationUiEnabled } from "./configurationMode";
 import { isWarehouseLocalitiesUiEnabled } from "./localitiesMode";
 import { isWarehouseRoutesUiEnabled } from "./routesMode";
 import { isWarehouseSheetUiEnabled } from "./sheetMode";
-import { warehouseGuideWithoutLocalities } from "./warehouseGuideWithoutLocalities";
+import { quantitiesLesson, warehouseGuideWithoutLocalities } from "./warehouseGuideWithoutLocalities";
 
 const topics = ["branches", "uses", "spaces", "repeated", "custody", "controls"] as const;
 type GuideTopic = typeof topics[number];
@@ -83,7 +83,7 @@ const lessons: Record<GuideTopic, SetupLesson> = {
     steps: [
       <>En <strong>Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> de la fila del almacén. Si aparece <strong>Localidad (opcional)</strong>, puedes escribir el número de la sucursal para incluirlo en la etiqueta. Por ejemplo, <strong>1</strong> corresponde a <strong>S1</strong>.</>,
       <>Escribe <strong>AA</strong> en anaquel y <strong>02</strong> en bandeja. Deja zona en <strong>000</strong>, pasillo en <strong>00</strong> y posición en <strong>0</strong>. Puedes dejar los nombres en blanco.</>,
-      <>Revisa la etiqueta y el recorrido antes de pulsar <strong>Guardar recorrido</strong>. En el árbol verás el anaquel AA directamente bajo el almacén y la bandeja 02 dentro del anaquel.</>,
+      <>Revisa la etiqueta y pulsa <strong>Guardar ubicación</strong>. En el listado verás el anaquel AA directamente bajo el almacén y la bandeja 02 dentro del anaquel.</>,
       <>Para añadir otra bandeja, pulsa el <strong>+</strong> del anaquel <strong>AA</strong>, escribe <strong>03</strong> en bandeja y guarda. Las dos bandejas comparten el mismo anaquel.</>,
     ],
     example: <ExampleFields rows={[
@@ -94,29 +94,14 @@ const lessons: Record<GuideTopic, SetupLesson> = {
     ]} />,
     check: "Si el sistema asignó el almacén 4, la primera etiqueta será S1-ALM4-000-00-AA-02-0 y la segunda terminará en AA-03-0. Usa el número confirmado en tu hoja.",
   },
-  repeated: {
-    title: "Crear varias ubicaciones por cantidades",
-    purpose: "Usa el generador cuando varios pasillos o estanterías compartan la misma distribución física.",
-    steps: [
-      <>Desde <strong>Espacios y ubicaciones</strong>, abre la hoja del almacén con el lápiz y despliega <strong>Crear varias ubicaciones por cantidades</strong>.</>,
-      <>En <strong>Dentro de</strong>, elige el lugar de partida. Escribe las cantidades por nivel. Cada cantidad se aplica dentro de cada elemento del nivel anterior.</>,
-      <>Revisa el total, pulsa <strong>Agregar filas generadas</strong> y comprueba la estructura antes de pulsar <strong>Guardar hoja</strong>.</>,
-    ],
-    example: <ExampleFields rows={[
-      ["Pasillos", "2"],
-      ["Estanterías por pasillo", "3"],
-      ["Niveles por estantería", "4"],
-      ["Zona y posición", "0"],
-    ]} />,
-    check: "En el ejemplo deben aparecer 32 filas en total, repartidas en 2 pasillos, 6 estanterías y 24 niveles.",
-  },
+  repeated: quantitiesLesson,
   custody: {
     title: "Preparar una zona de salida",
     purpose: "Registra el área de piso donde esperarían los efectos de clientes que excedan el espacio contratado.",
     steps: [
       <>En <strong>Almacenes → Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> de la fila del almacén.</>,
       <>Escribe <strong>SAL</strong> en Zona y <strong>Salida temporal</strong> en su nombre. Deja en cero el pasillo, la estantería, el nivel y la posición.</>,
-      <>Revisa la etiqueta y pulsa <strong>Guardar recorrido</strong>.</>,
+      <>Revisa la etiqueta y pulsa <strong>Guardar ubicación</strong>.</>,
       <>En <strong>Administración → Accesos a almacenes → Recepción</strong>, elige el almacén y selecciona la ubicación activa en <strong>Salida temporal de excedentes</strong>. Revisa descarga, gracia, cargo diario y moneda antes de pulsar <strong>Guardar</strong>.</>,
     ],
     example: <ExampleFields rows={[

@@ -13,7 +13,7 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
   await expect(guide.getByRole("heading", { name: "Crear una sucursal y registrar sus almacenes" })).toBeVisible();
   await guide.getByLabel("Tema de ayuda").selectOption({ label: "Almacén y ubicaciones" });
   await expect(guide.getByRole("heading", { name: "Crear el almacén y sus ubicaciones" })).toBeVisible();
-  await expect(guide.getByRole("region", { name: "Guía de Almacén y ubicaciones" })).toContainText("Guardar recorrido");
+  await expect(guide.getByRole("region", { name: "Guía de Almacén y ubicaciones" })).toContainText("Guardar ubicación");
   const pdf = guide.getByRole("link", { name: "Abrir guía en PDF" });
   await expect(pdf).toHaveAttribute("href", /\/guias\/almacenes-espacios-y-ubicaciones\.pdf$/);
   const response = await request.get((await pdf.getAttribute("href"))!);
@@ -35,23 +35,23 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
     const guideBounds = await guide.boundingBox();
     expect(guideBounds!.x).toBeGreaterThanOrEqual(sheetBounds!.x + sheetBounds!.width - 1);
   }
+  await guide.getByLabel("Tema de ayuda").selectOption({ label: "Ubicaciones por cantidades" });
+  await expect(name).toHaveValue("Guardamuebles de prueba");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Guardar hoja", exact: true }).click();
+  await expect(page.getByText(/^Guardado: Guardamuebles de prueba/)).toBeVisible();
+  await page.getByRole("button", { name: "Agregar ubicación en Guardamuebles de prueba" }).click();
   await page.getByLabel("Identificador de estantería", { exact: true }).fill("AA");
   const level = page.getByLabel("Identificador de nivel", { exact: true });
   await level.fill("02");
-  await guide.getByLabel("Tema de ayuda").selectOption({ label: "Ubicaciones por cantidades" });
-  await expect(name).toHaveValue("Guardamuebles de prueba");
-  await expect(level).toHaveValue("02");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Agregar recorrido a la hoja" }).click();
   await close.click();
   await expect(guide).toHaveCount(0);
   await trigger.click();
-  await expect(name).toHaveValue("Guardamuebles de prueba");
-  expect(fixture.commands).toHaveLength(0);
-
-  await page.getByRole("button", { name: "Guardar hoja", exact: true }).click();
-  await expect(page.getByText(/^Guardado: Guardamuebles de prueba/)).toBeVisible();
+  await expect(level).toHaveValue("02");
   expect(fixture.commands).toHaveLength(1);
+  await page.getByRole("button", { name: "Guardar ubicación", exact: true }).click();
+  await expect(page.getByTestId("warehouse-space-row")).toHaveCount(3);
+  expect(fixture.commands).toHaveLength(2);
   const saved = fixture.getSheets()[0];
   expect(saved.locations.at(-1)?.address?.displayLabel).toBe("S1-ALM1-000-00-AA-02-0");
   expect(fixture.unexpected).toEqual([]);

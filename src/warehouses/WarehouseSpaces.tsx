@@ -77,6 +77,7 @@ function SpacesContent({ authorization, canManage, membershipRef, onNavigate, on
   const [usesRevision, setUsesRevision] = useState(0);
   const configurationEnabled = isWarehouseConfigurationUiEnabled();
   const sheetEnabled = isWarehouseSheetUiEnabled();
+  const routesEnabled = isWarehouseRoutesUiEnabled();
   const localitiesEnabled = isWarehouseLocalitiesUiEnabled();
   const configurationResult = useWarehouseConfiguration(api, configurationEnabled, revision + usesRevision, onUnauthorized);
   const [result, setResult] = useState<{ revision: number; rows: readonly WarehouseRow[]; error: string | null } | null>(null);
@@ -161,21 +162,22 @@ function SpacesContent({ authorization, canManage, membershipRef, onNavigate, on
       : address?.label ?? warehouse.warehouseLabel ?? warehouse.code;
     setSheetEditor(null); setWorkingDraft(null); rememberPending(null);
     setWarehouseFilter(""); setLocalityFilter(""); setSearch(""); setStatus(""); setCollapsed(new Set());
-    setNotice(`Guardado: ${warehouse.name} · ${label}`); refresh();
+    const total = destinationRef && saved.rowResults.length > 1 ? ` · ${saved.rowResults.length} ubicaciones guardadas` : "";
+    setNotice(`Guardado: ${warehouse.name} · ${label}${total}`); refresh();
   };
 
   if (sheetEnabled && sheetEditor && canManage && membershipRef) {
     const sheet = warehouses.find((warehouse) => warehouse.warehouseRef === sheetEditor.warehouseRef) as WarehouseSheet | undefined;
     if (loading) return <p role="status" className="py-6 text-xs text-slate-500">Cargando hoja de almacén…</p>;
     if (sheetEditor.warehouseRef && !sheet && !sheetEditor.recovery) return <section className="mt-5 space-y-3"><p role="alert" className="text-xs text-red-800">{error ?? "El almacén del borrador ya no está disponible. Actualice el listado antes de continuar."}</p><div className="flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={refresh}>Reintentar consulta</button><button type="button" className={buttonClass} onClick={() => { clearWorkingWarehouseSheet(membershipRef); setWorkingDraft(null); setSheetEditor(null); }}>Descartar borrador</button></div></section>;
-    if (sheet && sheetEditor.initialParentRef && isWarehouseRoutesUiEnabled()) {
+    if (sheet && sheetEditor.initialParentRef) {
       return <Suspense fallback={<p role="status" className="py-3 text-xs text-slate-500">Preparando recorrido…</p>}>
         <WarehouseLocationRouteEditor key={sheetEditor.id} sheet={sheet} parentRef={sheetEditor.initialParentRef}
-          api={api} membershipRef={membershipRef} localitiesEnabled={localitiesEnabled} onPending={rememberPending}
+          api={api} membershipRef={membershipRef} routesEnabled={routesEnabled} localitiesEnabled={localitiesEnabled} onPending={rememberPending}
           onSaved={finishSheet} onUnauthorized={onUnauthorized} onClose={() => setSheetEditor(null)} onRefresh={refresh} />
       </Suspense>;
     }
-    return <div className="mt-5 min-w-0"><Suspense fallback={<p role="status" className="py-3 text-xs text-slate-500">Preparando hoja de almacén…</p>}><WarehouseSheetEditor key={sheetEditor.id} api={api} membershipRef={membershipRef} sheet={sheet} recovery={sheetEditor.recovery} working={sheetEditor.working} initialParentRef={sheetEditor.initialParentRef} initialFocusRef={sheetEditor.initialFocusRef} uses={configurationResult.data?.areaUses ?? []} usesReady={Boolean(configurationResult.data) && !configurationResult.loading} usesError={configurationResult.error} onPending={rememberPending} onUnauthorized={onUnauthorized} onNavigate={(path) => onNavigate?.(path)} onReturn={(change) => { setSheetEditor(null); setWorkingDraft(change ?? getWorkingWarehouseSheet(membershipRef)); }} onRefresh={refresh} onRetryUses={() => setUsesRevision((value) => value + 1)} onSaved={finishSheet} /></Suspense></div>;
+    return <div className="mt-5 min-w-0"><Suspense fallback={<p role="status" className="py-3 text-xs text-slate-500">Preparando hoja de almacén…</p>}><WarehouseSheetEditor key={sheetEditor.id} api={api} membershipRef={membershipRef} sheet={sheet} recovery={sheetEditor.recovery} working={sheetEditor.working} initialFocusRef={sheetEditor.initialFocusRef} uses={configurationResult.data?.areaUses ?? []} usesReady={Boolean(configurationResult.data) && !configurationResult.loading} usesError={configurationResult.error} onPending={rememberPending} onUnauthorized={onUnauthorized} onNavigate={(path) => onNavigate?.(path)} onReturn={(change) => { setSheetEditor(null); setWorkingDraft(change ?? getWorkingWarehouseSheet(membershipRef)); }} onRefresh={refresh} onRetryUses={() => setUsesRevision((value) => value + 1)} onSaved={finishSheet} /></Suspense></div>;
   }
 
   const reopenPending = () => {
@@ -191,7 +193,7 @@ function SpacesContent({ authorization, canManage, membershipRef, onNavigate, on
       <div className="flex items-center gap-1.5">
         <AdministrationHelp title="Espacios y ubicaciones">
           <p>Registre un almacén principal y agregue las ubicaciones que existan físicamente dentro de él.</p>
-          <p>{isWarehouseRoutesUiEnabled() ? "Pulse + en el almacén o en una ubicación para añadir un recorrido. Escriba solo los identificadores que necesite, compruebe la nomenclatura y pulse Guardar recorrido." : sheetEnabled ? "Abra la hoja del almacén para organizar zonas, pasillos, estanterías, niveles y posiciones. Puede agregar filas individualmente o generarlas por cantidades." : "Ejemplo: Almacén central → Zona de embalaje → Estante A → Posición superior. Puede omitir los niveles que no utilice; cada alta crea una sola ubicación."}</p>
+          <p>Pulse el + de la fila donde quiere añadir la ubicación. {sheetEnabled ? "Elija Individual para registrar una ubicación o Por cantidades para una distribución repetida. Al guardar, las ubicaciones aparecen en el listado. Use el lápiz para editar." : "Puede omitir las divisiones que su almacén no tenga."}</p>
           <p>El código se asigna al guardar. Cambiar el nombre conserva el código y la identidad del lugar.</p>
           <p>{configurationEnabled ? "El estado operativo controla las operaciones físicas. La regla de disponibilidad puede bloquear los despachos; los controles de ubicaciones superiores también se aplican." : "Activo describe el estado del registro."} La capacidad y el espacio ocupado se incorporarán cuando se definan sus medidas y los bienes almacenados.</p>
         </AdministrationHelp>

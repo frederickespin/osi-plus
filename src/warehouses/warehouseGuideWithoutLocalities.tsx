@@ -15,22 +15,40 @@ const basicLocations: SetupLesson = {
   check: "Para crear otra zona al mismo nivel, vuelve al + del almacén. Para agregar un segundo anaquel en la zona, usa el + de la zona. Cada tipo aparece una sola vez en el recorrido hasta una ubicación.",
 };
 
-const sheetLocations: SetupLesson = {
-  title: "Agregar una ubicación dentro del almacén",
-  purpose: "Prepara las divisiones físicas en las filas de la hoja y guárdalas juntas.",
+export const quantitiesLesson: SetupLesson = {
+  title: "Crear varias ubicaciones por cantidades",
+  purpose: "Registra varias ubicaciones cuando la distribución se repite dentro del mismo almacén, zona o anaquel.",
   steps: [
-    <>En <strong>Almacenes → Espacios y ubicaciones</strong>, abre el almacén con el <strong>lápiz</strong>.</>,
-    <>En <strong>Estructura de ubicaciones</strong>, pulsa <strong>Agregar fila</strong>. Selecciona <strong>Zona</strong> en Tipo y el almacén en <strong>Dentro de</strong>. Escribe <strong>Zona de guardamuebles</strong> en Nombre.</>,
-    <>Agrega otra fila. Selecciona <strong>Estantería</strong>, elige como ubicación superior la zona que acabas de preparar y escribe <strong>Anaquel de la entrada</strong>.</>,
-    <>Revisa las filas y pulsa <strong>Guardar hoja</strong>. Al volver al listado, despliega el almacén y la zona.</>,
+    <>Pulsa el <strong>+</strong> de la fila donde empiezan las ubicaciones y elige <strong>Por cantidades</strong>.</>,
+    <>Desde un almacén, escribe <strong>2</strong> pasillos, <strong>3</strong> estanterías por pasillo y <strong>4</strong> bandejas por estantería. Deja las demás cantidades en cero.</>,
+    <>Revisa el total de <strong>32 ubicaciones</strong> y pulsa <strong>Guardar ubicaciones</strong>. La distribución aparece directamente en el listado.</>,
   ],
-  example: <ExampleFields rows={[["Zona", "Zona de guardamuebles"], ["Estantería dentro de la zona", "Anaquel de la entrada"]]} />,
-  check: "Comprueba que la estantería aparezca dentro de Zona de guardamuebles. Para crear una segunda estantería en esa zona, usa el + de la misma zona.",
+  example: <ExampleFields rows={[["Pasillos", "2"], ["Anaqueles", "6 en total"], ["Bandejas", "24 en total"]]} />,
+  check: "Si solo necesitas más bandejas para un anaquel existente, usa el + de ese anaquel e indica cuántas bandejas vas a añadir.",
+};
+
+const routeLocations: SetupLesson = {
+  title: "Agregar una ubicación dentro del almacén",
+  purpose: "Registra las divisiones físicas desde la fila del lugar que las contiene.",
+  steps: [
+    <>En <strong>Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> del almacén y usa <strong>Individual</strong>.</>,
+    <>Escribe <strong>TRD</strong> en zona y <strong>AA</strong> en anaquel. Deja en cero los niveles que quieras omitir. Puedes dejar los nombres en blanco.</>,
+    <>Comprueba la etiqueta y pulsa <strong>Guardar ubicación</strong>. El anaquel aparecerá dentro de la zona.</>,
+  ],
+  example: <ExampleFields rows={[["Zona", "TRD"], ["Anaquel", "AA"]]} />,
+  check: "Para añadir otro anaquel a la misma zona, pulsa el + de la zona TRD.",
 };
 
 export function warehouseGuideWithoutLocalities(hasSheet: boolean, hasRoutes: boolean): Partial<Record<Topic, SetupLesson>> {
   const lessons: Partial<Record<Topic, SetupLesson>> = {
-    spaces: hasSheet ? sheetLocations : basicLocations,
+    spaces: hasRoutes ? routeLocations : hasSheet ? {
+      ...basicLocations,
+      steps: [
+        <>Pulsa el <strong>+</strong> de la fila del almacén y elige <strong>Individual</strong>.</>,
+        <>Selecciona <strong>Zona</strong>, escribe <strong>Zona de guardamuebles</strong> en Nombre y pulsa <strong>Guardar ubicación</strong>.</>,
+        <>Para añadir una estantería dentro de esa zona, pulsa el <strong>+</strong> de la zona y elige <strong>Estantería</strong>.</>,
+      ],
+    } : basicLocations,
     uses: {
       title: "Crear un uso de área",
       purpose: "Registra una finalidad y asígnala a cada espacio que vaya a utilizarse para ese trabajo.",
@@ -46,9 +64,7 @@ export function warehouseGuideWithoutLocalities(hasSheet: boolean, hasRoutes: bo
       title: "Preparar una zona de salida",
       purpose: "Identifica la zona de piso donde esperarán los bultos que el cliente retirará por exceder su espacio contratado.",
       steps: [
-        hasSheet
-          ? <>En <strong>Espacios y ubicaciones</strong>, edita el almacén con el lápiz. Pulsa <strong>Agregar fila</strong>, elige <strong>Zona</strong>, selecciona el almacén en <strong>Dentro de</strong> y escribe <strong>Salida temporal</strong> en Nombre. Pulsa <strong>Guardar hoja</strong>.</>
-          : <>En <strong>Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> del almacén. En <strong>Nombre de la ubicación</strong>, escribe <strong>Salida temporal</strong>. Comprueba el almacén en <strong>Dentro de</strong>, elige <strong>Zona</strong> y pulsa <strong>Guardar ubicación</strong>.</>,
+        <>En <strong>Espacios y ubicaciones</strong>, pulsa el <strong>+</strong> del almacén. {hasRoutes ? <>Escribe <strong>SAL</strong> en Zona y <strong>Salida temporal</strong> en su nombre.</> : <>Elige <strong>Zona</strong> como tipo y escribe <strong>Salida temporal</strong> en Nombre.</>} Pulsa <strong>Guardar ubicación</strong>.</>,
         <>En <strong>Administración → Accesos a almacenes → Recepción</strong>, elige ese almacén y selecciona su ubicación activa en <strong>Salida temporal de excedentes</strong>.</>,
         <>Revisa el tiempo de descarga, las horas de gracia, el cargo diario y la moneda aprobados para ese almacén. Pulsa <strong>Guardar</strong>.</>,
       ],
@@ -69,19 +85,6 @@ export function warehouseGuideWithoutLocalities(hasSheet: boolean, hasRoutes: bo
       check: "Revisa la condición efectiva. Una restricción del almacén o de la zona puede afectar a sus ubicaciones interiores.",
     },
   };
-  if (hasSheet) {
-    const generator = hasRoutes ? "Crear varias ubicaciones por cantidades" : "Generar recorrido por cantidades";
-    lessons.repeated = {
-      title: generator,
-      purpose: "Prepara una distribución repetida de pasillos, estanterías y niveles en una sola hoja.",
-      steps: [
-        <>Abre la hoja del almacén con el lápiz y despliega <strong>{generator}</strong>.</>,
-        <>Selecciona el lugar de partida en <strong>Dentro de</strong>. Introduce 2 pasillos, 3 estanterías por pasillo y 4 niveles por estantería. Deja las demás cantidades en cero.</>,
-        <>Comprueba el total, pulsa <strong>Agregar filas generadas</strong> y termina con <strong>Guardar hoja</strong>.</>,
-      ],
-      example: <ExampleFields rows={[["Pasillos", "2"], ["Estanterías", "6 en total"], ["Niveles", "24 en total"]]} />,
-      check: "En este ejemplo, la hoja debe mostrar 32 filas antes de guardar.",
-    };
-  }
+  if (hasSheet) lessons.repeated = quantitiesLesson;
   return lessons;
 }

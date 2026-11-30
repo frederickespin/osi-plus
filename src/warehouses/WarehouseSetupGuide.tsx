@@ -2,11 +2,12 @@ import type { ReactNode } from "react";
 import { FileText } from "lucide-react";
 import AdministrationSetupGuide, { ExampleFields, type SetupLesson } from "@/administration/AdministrationSetupGuide";
 
-const topics = ["uses", "spaces", "repeated", "custody", "controls"] as const;
+const topics = ["branches", "uses", "spaces", "repeated", "custody", "controls"] as const;
 type GuideTopic = typeof topics[number];
-export type WarehouseSetupTopic = "uses" | "spaces" | "custody";
+export type WarehouseSetupTopic = "uses" | "branches";
 
 const labels: Record<GuideTopic, string> = {
+  branches: "Sucursales y almacenes",
   uses: "Usos de áreas",
   spaces: "Almacén y ubicaciones",
   repeated: "Ubicaciones por cantidades",
@@ -15,6 +16,27 @@ const labels: Record<GuideTopic, string> = {
 };
 
 const lessons: Record<GuideTopic, SetupLesson> = {
+  branches: {
+    title: "Crear una sucursal y registrar sus almacenes",
+    purpose: "En Almacenes, la sucursal se identifica por el número de Localidad de su recinto. Aparece en el listado cuando guardas su primer almacén.",
+    steps: [
+      <>En <strong>Almacenes → Espacios y ubicaciones</strong>, abre el filtro <strong>Localidad</strong> para ver los números en uso. Si el recinto ya existe, usa su número. Para otro recinto, elige uno libre entre 1 y 999.</>,
+      <>Pulsa <strong>Nuevo almacén</strong>. En <strong>Nombre del almacén</strong> escribe, por ejemplo, <strong>Guardamuebles Santo Domingo</strong>. En <strong>Localidad</strong>, escribe solo el número. La hoja propone 1; consérvalo si ese recinto es S1. La letra S ya aparece junto al campo.</>,
+      <>Elige el <strong>Uso del almacén</strong> y el <strong>Encargado</strong> si los conoces. Puedes registrar los pasillos y anaqueles después. Pulsa <strong>Guardar hoja</strong> y comprueba que el almacén esté bajo <strong>Localidad S1</strong>.</>,
+      <>Para añadir <strong>Materiales Santo Domingo</strong> en el mismo recinto, vuelve a pulsar <strong>Nuevo almacén</strong>, cambia el nombre, repite <strong>1</strong> en Localidad y guarda. Cada almacén recibe su propio número ALM.</>,
+      <>Para abrir otro recinto, por ejemplo en Santiago, pulsa <strong>Nuevo almacén</strong>, escribe <strong>Guardamuebles Santiago</strong> y cambia el 1 propuesto por <strong>2</strong> si está libre. Pulsa <strong>Guardar hoja</strong>. Los siguientes almacenes de Santiago usarán ese mismo 2.</>,
+    ],
+    example: <ExampleFields rows={[
+      ["Guardamuebles Santo Domingo", "Localidad 1 · S1"],
+      ["Materiales Santo Domingo", "Localidad 1 · S1"],
+      ["Guardamuebles Santiago", "Localidad 2 · S2"],
+    ]} />,
+    reference: <details>
+      <summary className="cursor-pointer font-semibold text-[#0070a8]">¿También salen vehículos de la sucursal?</summary>
+      <p className="mt-1">Su dirección de salida se registra por separado en <strong>Administración → Motor Logístico → Sedes</strong>. Revisa si ya figura. Para crearla, pulsa <strong>Nueva sede</strong>, escribe el nombre y la dirección, elige el tipo y señala en el mapa la entrada de los vehículos. Pulsa <strong>Guardar sede</strong>.</p>
+    </details>,
+    check: "Filtra por Localidad S1 para ver los dos almacenes de Santo Domingo y por S2 para ver el de Santiago. El número ALM se asigna al guardar y sigue la numeración de toda la empresa.",
+  },
   uses: {
     title: "Crear un uso de área",
     purpose: "El uso indica para qué se destina el espacio. Puedes elegir un uso para todo el almacén y asignar otros a sus ubicaciones interiores.",
@@ -95,7 +117,7 @@ const lessons: Record<GuideTopic, SetupLesson> = {
   },
 };
 
-export default function WarehouseSetupGuide({ activeTopic = "spaces", triggerContainer, children }: {
+export default function WarehouseSetupGuide({ activeTopic = "branches", triggerContainer, children }: {
   activeTopic?: WarehouseSetupTopic;
   triggerContainer?: HTMLElement | null;
   children: ReactNode;

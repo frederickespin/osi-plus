@@ -13,7 +13,7 @@ const CustomerCustodyApp = lazy(() => import("@/customer-custody/CustomerCustody
 
 const ICONS = { spaces: Warehouse, configuration: Settings, materials: Boxes, equipment: Hammer, "customer-custody": Archive };
 const GUIDE_TOPICS: Partial<Record<WarehouseSectionId, WarehouseSetupTopic>> = {
-  spaces: "spaces", configuration: "uses", "customer-custody": "spaces",
+  spaces: "branches", configuration: "uses", "customer-custody": "branches",
 };
 
 type Props = Readonly<{

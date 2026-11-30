@@ -10,6 +10,8 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
 
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await trigger.click();
+  await expect(guide.getByRole("heading", { name: "Crear una sucursal y registrar sus almacenes" })).toBeVisible();
+  await guide.getByLabel("Tema de ayuda").selectOption({ label: "Almacén y ubicaciones" });
   await expect(guide.getByRole("heading", { name: "Crear el almacén y sus ubicaciones" })).toBeVisible();
   const pdf = guide.getByRole("link", { name: "Abrir guía en PDF" });
   await expect(pdf).toHaveAttribute("href", /\/guias\/almacenes-espacios-y-ubicaciones\.pdf$/);
@@ -21,6 +23,11 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
   await page.getByRole("button", { name: "Nuevo almacén", exact: true }).click();
   const name = page.getByLabel("Nombre del almacén", { exact: true });
   await name.fill("Guardamuebles de prueba");
+  await page.getByRole("button", { name: "Ayuda de Localidad de la sucursal" }).click();
+  const localityHelp = page.getByRole("dialog");
+  await expect(localityHelp).toContainText("el mismo número en ambas hojas");
+  await localityHelp.getByRole("button", { name: "Cerrar ayuda" }).click();
+  await expect(name).toHaveValue("Guardamuebles de prueba");
   const viewportWidth = page.viewportSize()?.width;
   if (viewportWidth && viewportWidth >= 1280) {
     const sheetBounds = await page.getByTestId("warehouse-sheet").boundingBox();
@@ -46,6 +53,43 @@ test("la guía permite consultar el PDF y configurar ubicaciones sin perder la h
   expect(fixture.commands).toHaveLength(1);
   const saved = fixture.getSheets()[0];
   expect(saved.locations.at(-1)?.address?.displayLabel).toBe("S1-ALM1-000-00-AA-02-0");
+  expect(fixture.unexpected).toEqual([]);
+  expect(fixture.browserErrors).toEqual([]);
+});
+
+test("la guía de sucursales permite registrar dos almacenes del mismo recinto y uno de otro", async ({ page }) => {
+  const fixture = await sheetSession(page, { sheets: [] });
+  await page.goto("/warehouses/spaces");
+  await page.getByRole("button", { name: /^Guía de almacenes$/i }).click();
+  const lesson = page.getByRole("region", { name: "Guía de Sucursales y almacenes" });
+  await expect(lesson.getByRole("heading", { name: "Crear una sucursal y registrar sus almacenes" })).toBeVisible();
+
+  const warehouses = [
+    { name: "Guardamuebles central", locality: "1", label: "S1-ALM1" },
+    { name: "Materiales central", locality: "1", label: "S1-ALM2" },
+    { name: "Guardamuebles norte", locality: "2", label: "S2-ALM3" },
+  ];
+  for (const warehouse of warehouses) {
+    await page.getByRole("button", { name: "Nuevo almacén", exact: true }).click();
+    await page.getByLabel("Nombre del almacén", { exact: true }).fill(warehouse.name);
+    await page.getByLabel("Número de localidad", { exact: true }).fill(warehouse.locality);
+    await page.getByRole("button", { name: "Guardar hoja", exact: true }).click();
+    await expect(page.getByText(`Guardado: ${warehouse.name} · ${warehouse.label}`, { exact: true })).toBeVisible();
+  }
+  await page.reload();
+  const group = page.getByTestId("warehouse-locality-group");
+  const rows = page.getByTestId("warehouse-space-row");
+  await expect(group).toHaveText(["Localidad S1", "Localidad S2"]);
+  const filter = page.getByLabel("Filtrar por localidad", { exact: true });
+  await filter.selectOption("1");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: "S1-ALM1" })).toContainText("Guardamuebles central");
+  await expect(rows.filter({ hasText: "S1-ALM2" })).toContainText("Materiales central");
+  await filter.selectOption("2");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("S2-ALM3");
+  await expect(rows).toContainText("Guardamuebles norte");
+  expect(fixture.commands).toHaveLength(3);
   expect(fixture.unexpected).toEqual([]);
   expect(fixture.browserErrors).toEqual([]);
 });
